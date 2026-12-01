@@ -33,7 +33,13 @@ const passosAnalise = [
   "Revise os pontos de atenção antes de assinar o contrato.",
 ];
 
-type StatusPeticao = { pronto: boolean; casoId?: string; downloadToken?: string };
+type StatusPeticao = {
+  pronto: boolean;
+  pago: boolean;
+  produto?: "pacote" | "analise";
+  casoId?: string;
+  downloadToken?: string;
+};
 
 export default function SucessoPage() {
   const [emailGerado, setEmailGerado] = useState<EmailGerado | null>(null);
@@ -45,8 +51,12 @@ export default function SucessoPage() {
   const [peticaoPolling, setPeticaoPolling] = useState(false);
 
   useEffect(() => {
-    // Lê ?produto= da URL pra decidir passos + botão "Guia" (só faz sentido pro pacote).
-    // Default "pacote" pra retrocompat com URLs antigas sem esse param.
+    // Lê ?produto= da URL só pra decidir passos + botão "Guia" (só faz
+    // sentido pro pacote) — é cosmético, não é a fonte da verdade sobre se a
+    // compra existe. A confirmação real (e o produto confirmado) vem do
+    // servidor no polling abaixo: chegar aqui com ?session_id=qualquer-coisa
+    // colado à mão não pode contar como compra_concluida nem como conversão
+    // do Ads.
     let sessionId: string | null = null;
     let pixId: string | null = null;
     try {
@@ -56,35 +66,6 @@ export default function SucessoPage() {
       else if (p === "pacote") setProduto("pacote");
       sessionId = qs.get("session_id");
       pixId = qs.get("src") === "pix" ? qs.get("id") : null;
-
-      // Dedupe por sessão/transação — refresh ou "voltar" na /sucesso não
-      // deve contar uma segunda compra no funil.
-      const idCompra = sessionId || pixId;
-      if (idCompra) {
-        const chave = `clara_compra_tracked:${idCompra}`;
-        let jaRastreado = false;
-        try { jaRastreado = !!localStorage.getItem(chave); } catch { /* segue sem dedupe */ }
-        if (!jaRastreado) {
-          trackEvent("compra_concluida", {
-            produto: p === "analise" ? "analise" : "pacote",
-            metodo: pixId ? "pix" : "cartao",
-          });
-          try { localStorage.setItem(chave, "1"); } catch { /* sem persistência — pode rastrear de novo num refresh */ }
-        }
-
-        // Conversão do Google Ads — só o Kit Juizado (R$49,90, o valor que a
-        // conversão "Compra" espera). Dedupe próprio (chave separada da do
-        // PostHog acima) por transaction_id, pra sobreviver a refresh/voltar.
-        if (p !== "analise") {
-          const chaveAds = `clara_ads_conversion_tracked:${idCompra}`;
-          let jaEnviadoAds = false;
-          try { jaEnviadoAds = !!localStorage.getItem(chaveAds); } catch { /* segue sem dedupe */ }
-          if (!jaEnviadoAds) {
-            gtagConversaoCompra(idCompra, 49.9);
-            try { localStorage.setItem(chaveAds, "1"); } catch { /* sem persistência — pode disparar de novo num refresh */ }
-          }
-        }
-      }
     } catch { /* ignora */ }
 
     try {
@@ -110,6 +91,37 @@ export default function SucessoPage() {
     // webhook, que pode demorar alguns segundos.
     if (!sessionId && !pixId) return;
 
+    // Dedupe por sessão/transação — refresh ou "voltar" na /sucesso não deve
+    // contar uma segunda compra no funil, e um poll a cada 3s não deve
+    // disparar de novo enquanto espera "pronto" ficar true.
+    const idCompra = sessionId || pixId;
+    function registrarConversoesSeConfirmado(produtoConfirmado: "pacote" | "analise") {
+      if (!idCompra) return;
+      try {
+        const chave = `clara_compra_tracked:${idCompra}`;
+        if (!localStorage.getItem(chave)) {
+          trackEvent("compra_concluida", {
+            produto: produtoConfirmado,
+            metodo: pixId ? "pix" : "cartao",
+          });
+          localStorage.setItem(chave, "1");
+        }
+      } catch { /* sem persistência — pode rastrear de novo num refresh */ }
+
+      // Conversão do Google Ads — só o Kit Juizado (R$49,90, o valor que a
+      // conversão "Compra" espera). Dedupe próprio (chave separada da do
+      // PostHog acima) por transaction_id, pra sobreviver a refresh/voltar.
+      if (produtoConfirmado !== "analise") {
+        try {
+          const chaveAds = `clara_ads_conversion_tracked:${idCompra}`;
+          if (!localStorage.getItem(chaveAds)) {
+            gtagConversaoCompra(idCompra, 49.9);
+            localStorage.setItem(chaveAds, "1");
+          }
+        } catch { /* sem persistência — pode disparar de novo num refresh */ }
+      }
+    }
+
     setPeticaoPolling(true);
     const queryStatus = sessionId ? `session_id=${encodeURIComponent(sessionId)}` : `src=pix&id=${encodeURIComponent(pixId || "")}`;
     let tentativas = 0;
@@ -118,6 +130,9 @@ export default function SucessoPage() {
       try {
         const resp = await fetch(`/api/caso/status?${queryStatus}`);
         const data = (await resp.json()) as StatusPeticao;
+        if (data.pago && data.produto) {
+          registrarConversoesSeConfirmado(data.produto);
+        }
         if (data.pronto) {
           setPeticaoStatus(data);
           setPeticaoPolling(false);
