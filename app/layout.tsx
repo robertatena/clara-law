@@ -4,19 +4,30 @@ import Script from "next/script";
 import { AnalyticsProvider } from "@/app/components/AnalyticsProvider";
 import { GOOGLE_ADS_ID } from "@/lib/analytics/gtag";
 
-// Consent Mode v2 — o default (tudo "denied") precisa executar ANTES do
-// gtag.js carregar, pra nenhuma página nunca disparar uma tag do Google
-// sem esse sinal já setado. Por isso é um <script> simples no <head> (roda
-// na ordem do documento), não um Script do Next com carregamento adiado —
-// só o arquivo externo do gtag.js é que pode (e deve) carregar depois.
+// Consent Mode v2 — o "default" precisa executar ANTES do gtag.js carregar,
+// pra nenhuma página nunca disparar uma tag do Google sem esse sinal já
+// setado. Por isso é um <script> simples no <head> (roda na ordem do
+// documento), não um Script do Next com carregamento adiado — só o arquivo
+// externo do gtag.js é que pode (e deve) carregar depois.
+//
+// Quem já aceitou numa visita anterior (clara_consent_analytics === 'granted'
+// no localStorage) tem o default já setado como "granted" aqui — sem isso, a
+// cada carregamento de página nova o default voltava pra "denied" e só era
+// corrigido depois do React montar o ConsentBanner e chamar gtagConsentUpdate,
+// tarde demais pra qualquer tag que já tenha disparado (ex.: a conversão em
+// /sucesso, que roda logo no mount). Ler o localStorage aqui é síncrono e não
+// depende de hidratação.
 const GTAG_CONSENT_BOOTSTRAP = `
   window.dataLayer = window.dataLayer || [];
   function gtag(){ window.dataLayer.push(arguments); }
+  var claraConsentimentoSalvo = null;
+  try { claraConsentimentoSalvo = window.localStorage.getItem('clara_consent_analytics'); } catch (e) {}
+  var claraConsentimentoConcedido = claraConsentimentoSalvo === 'granted';
   gtag('consent', 'default', {
-    ad_storage: 'denied',
-    ad_user_data: 'denied',
-    ad_personalization: 'denied',
-    analytics_storage: 'denied'
+    ad_storage: claraConsentimentoConcedido ? 'granted' : 'denied',
+    ad_user_data: claraConsentimentoConcedido ? 'granted' : 'denied',
+    ad_personalization: claraConsentimentoConcedido ? 'granted' : 'denied',
+    analytics_storage: claraConsentimentoConcedido ? 'granted' : 'denied'
   });
   gtag('js', new Date());
   gtag('config', '${GOOGLE_ADS_ID}');
