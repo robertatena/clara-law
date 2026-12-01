@@ -49,12 +49,19 @@ const secoes: Secao[] = [
   {
     titulo: "5. Cookies e analytics",
     paragrafos: [
-      "Usamos o PostHog para entender em que etapa do site as pessoas desistem e melhorar a experiência. Só coletamos esses dados depois do seu aceite no banner de consentimento — nunca por padrão.",
+      "Usamos o PostHog para entender em que etapa do site as pessoas desistem e melhorar a experiência. Antes do seu aceite no banner de consentimento, a medição acontece de forma anônima e sem gravar nada no seu navegador (sem cookies); ao aceitar, passamos a usar cookies/armazenamento local para manter uma identidade estável entre visitas.",
       "Os eventos registrados não incluem e-mail, nome, CPF, telefone, endereço ou a descrição do seu caso — apenas em que etapa do funil você está e, quando relevante, a faixa de valor da causa (nunca o valor exato).",
     ],
   },
   {
-    titulo: "6. Contato",
+    titulo: "6. Google Ads",
+    paragrafos: [
+      "Usamos a tag do Google Ads para medir a eficácia dos nossos anúncios e registrar quando uma compra do Kit Juizado é concluída (conversão), seguindo o Consent Mode v2 do Google: por padrão, em qualquer página, os sinais de armazenamento e personalização de anúncios chegam como 'negados'. Eles só passam a 'concedidos' depois do seu aceite no banner de consentimento.",
+      "Você pode saber mais sobre como o Google usa esses dados e gerenciar suas preferências de anúncios em policies.google.com/technologies/ads.",
+    ],
+  },
+  {
+    titulo: "7. Contato",
     paragrafos: [
       "Dúvidas ou solicitações sobre seus dados: contato@claralaw.com.br",
     ],

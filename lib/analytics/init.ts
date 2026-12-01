@@ -25,18 +25,32 @@ export function initAnalytics(): void {
 
   posthog.init(key, {
     api_host: host,
-    persistence: "localStorage",
+    // Antes do consentimento (ou se a pessoa recusar), cookieless_mode:
+    // "on_reject" faz o PostHog capturar mesmo assim, só que sem gravar
+    // nada identificável no navegador (sem cookie/localStorage de
+    // identidade — o id anônimo é gerado no servidor). Isso é o que resolve
+    // o problema de medição: antes, a gente mesmo bloqueava a captura
+    // inteira até o aceite (só 13 de 57 cliques do Ads apareciam no
+    // PostHog). Depois do opt_in_capturing(), sai do modo cookieless e usa
+    // a persistência normal (localStorage+cookie) com identidade estável.
+    // Exige "Cookieless Server Hash Mode" habilitado no projeto do PostHog
+    // (o hash do id anônimo é computado no servidor, não no cliente).
+    cookieless_mode: "on_reject",
+    persistence: "localStorage+cookie",
     autocapture: false,
     capture_pageview: false,
     opt_out_capturing_by_default: true,
   });
 
+  // Nosso próprio flag de UI (clara_consent_analytics) é a fonte da verdade
+  // pra decidir se mostra o banner de novo; replica a escolha no estado
+  // interno do PostHog pra nunca divergir entre os dois.
   try {
-    if (localStorage.getItem("clara_consent_analytics") === "granted") {
-      posthog.opt_in_capturing();
-    }
+    const escolha = localStorage.getItem("clara_consent_analytics");
+    if (escolha === "granted") posthog.opt_in_capturing();
+    else if (escolha === "denied") posthog.opt_out_capturing();
   } catch {
-    // localStorage indisponível — segue sem opt-in
+    // localStorage indisponível — segue no estado padrão (cookieless)
   }
 }
 

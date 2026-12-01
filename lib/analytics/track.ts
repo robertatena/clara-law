@@ -50,8 +50,12 @@ export function trackEvent(nome: string, props?: EventProps): void {
   const debug = typeof window !== "undefined" && debugAtivo();
   try {
     if (typeof window === "undefined") return;
-    if (!posthog.has_opted_in_capturing()) {
-      if (debug) console.log(`[analytics] descartado (sem consentimento ainda, ou posthog não inicializado): ${nome}`);
+    // is_capturing() considera cookieless_mode: "on_reject" — captura mesmo
+    // antes do consentimento (ou se a pessoa recusar), só que de forma
+    // anônima. Só não captura de verdade (Do Not Track, ou posthog nunca
+    // inicializado por falta de env). Ver lib/analytics/init.ts.
+    if (!posthog.is_capturing()) {
+      if (debug) console.log(`[analytics] descartado (posthog não está capturando — DNT ou não inicializado): ${nome}`);
       return;
     }
     const { limpo, removidas } = limparPii(props);

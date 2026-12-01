@@ -1,6 +1,26 @@
 import "./globals.css";
 import type { Metadata } from "next";
+import Script from "next/script";
 import { AnalyticsProvider } from "@/app/components/AnalyticsProvider";
+import { GOOGLE_ADS_ID } from "@/lib/analytics/gtag";
+
+// Consent Mode v2 — o default (tudo "denied") precisa executar ANTES do
+// gtag.js carregar, pra nenhuma página nunca disparar uma tag do Google
+// sem esse sinal já setado. Por isso é um <script> simples no <head> (roda
+// na ordem do documento), não um Script do Next com carregamento adiado —
+// só o arquivo externo do gtag.js é que pode (e deve) carregar depois.
+const GTAG_CONSENT_BOOTSTRAP = `
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){ window.dataLayer.push(arguments); }
+  gtag('consent', 'default', {
+    ad_storage: 'denied',
+    ad_user_data: 'denied',
+    ad_personalization: 'denied',
+    analytics_storage: 'denied'
+  });
+  gtag('js', new Date());
+  gtag('config', '${GOOGLE_ADS_ID}');
+`;
 
 export const metadata: Metadata = {
   title: "Clara Law — Inteligência para um mundo mais claro.",
@@ -22,6 +42,8 @@ export default function RootLayout({
           href="https://fonts.googleapis.com/css2?family=Raleway:wght@300;400;600;700&family=Montserrat:wght@300;400;500&display=swap"
           rel="stylesheet"
         />
+        <script dangerouslySetInnerHTML={{ __html: GTAG_CONSENT_BOOTSTRAP }} />
+        <Script src={`https://www.googletagmanager.com/gtag/js?id=${GOOGLE_ADS_ID}`} strategy="afterInteractive" />
       </head>
       <body>
         <AnalyticsProvider>{children}</AnalyticsProvider>
