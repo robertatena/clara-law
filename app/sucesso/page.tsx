@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { SpamAvisoBox } from "@/app/components/SpamAvisoBox";
 import { AREA_LOGADA_ATIVA } from "@/lib/feature-flags";
 import { trackEvent } from "@/lib/analytics/track";
+import { gtagConversaoCompra } from "@/lib/analytics/gtag";
 
 type EmailGerado = {
   assunto: string;
@@ -69,6 +70,19 @@ export default function SucessoPage() {
             metodo: pixId ? "pix" : "cartao",
           });
           try { localStorage.setItem(chave, "1"); } catch { /* sem persistência — pode rastrear de novo num refresh */ }
+        }
+
+        // Conversão do Google Ads — só o Kit Juizado (R$49,90, o valor que a
+        // conversão "Compra" espera). Dedupe próprio (chave separada da do
+        // PostHog acima) por transaction_id, pra sobreviver a refresh/voltar.
+        if (p !== "analise") {
+          const chaveAds = `clara_ads_conversion_tracked:${idCompra}`;
+          let jaEnviadoAds = false;
+          try { jaEnviadoAds = !!localStorage.getItem(chaveAds); } catch { /* segue sem dedupe */ }
+          if (!jaEnviadoAds) {
+            gtagConversaoCompra(idCompra, 49.9);
+            try { localStorage.setItem(chaveAds, "1"); } catch { /* sem persistência — pode disparar de novo num refresh */ }
+          }
         }
       }
     } catch { /* ignora */ }

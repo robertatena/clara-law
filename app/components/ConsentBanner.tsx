@@ -1,12 +1,17 @@
 "use client";
 
-// Banner de consentimento LGPD — opt-in. Enquanto não houver escolha salva,
-// nenhum evento é enviado (ver lib/analytics/track.ts). "Recusar" não mostra
-// o banner de novo; a escolha pode ser trocada em /privacidade.
+// Banner de consentimento LGPD. A medição do funil (PostHog) acontece desde
+// antes do aceite, de forma anônima e sem gravar nada no navegador
+// (cookieless_mode: "on_reject" — ver lib/analytics/init.ts); aceitar liga
+// a identidade estável (cookie/localStorage) e os sinais de consentimento
+// do Google Ads (ad_storage etc.), que por padrão chegam "denied" em
+// qualquer página (ver app/layout.tsx). "Recusar" não mostra o banner de
+// novo; a escolha pode ser trocada em /privacidade.
 
 import { useEffect, useState } from "react";
 import posthog from "posthog-js";
 import { trackEvent } from "@/lib/analytics/track";
+import { gtagConsentUpdate } from "@/lib/analytics/gtag";
 
 const CHAVE = "clara_consent_analytics";
 
@@ -31,15 +36,18 @@ export function ConsentBanner() {
       // sem persistência — o banner volta a aparecer na próxima visita
     }
     setEscolha(valor);
+    gtagConsentUpdate(valor === "granted");
+    try {
+      if (valor === "granted") posthog.opt_in_capturing();
+      else posthog.opt_out_capturing();
+    } catch {
+      // posthog pode não ter inicializado (sem env configurada)
+    }
     if (valor === "granted") {
-      try {
-        posthog.opt_in_capturing();
-      } catch {
-        // posthog pode não ter inicializado (sem env configurada)
-      }
-      // landing_view (disparado no mount do Home) já tinha acontecido e foi
-      // descartado — se ainda estamos na landing, dispara de novo agora que
-      // o consentimento acabou de ser concedido.
+      // landing_view (disparado no mount do Home) já tinha acontecido em
+      // modo cookieless e pode não ter sido associado à identidade estável
+      // — se ainda estamos na landing, dispara de novo agora que a
+      // identidade virou persistente.
       try {
         if (window.location.pathname === "/") trackEvent("landing_view");
       } catch {
@@ -65,7 +73,7 @@ export function ConsentBanner() {
       }}
     >
       <p style={{ fontSize: 13, lineHeight: 1.6, margin: 0, flex: "1 1 260px", color: "#E5E7EB" }}>
-        Usamos analytics pra entender o que funciona no site. Só coletamos dados depois do seu aceite — nunca e-mail, nome ou CPF.{" "}
+        Usamos analytics de forma anônima (sem cookies) pra entender o que funciona no site — nunca e-mail, nome ou CPF. Ao aceitar, a medição passa a usar cookies e também habilita anúncios personalizados do Google.{" "}
         <a href="/privacidade" style={{ color: "#D4AF37", textDecoration: "underline" }}>Saiba mais</a>.
       </p>
       <div style={{ display: "flex", gap: 8, flexShrink: 0 }}>
