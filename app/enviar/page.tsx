@@ -84,6 +84,68 @@ const SITUACOES_CASO: { id: TipoCaso; icon: string; titulo: string; desc: string
   { id: "servico_nao_entregue", icon: "🔧", titulo: "Paguei por um serviço que não foi entregue", desc: "Empresa não entregou o serviço contratado e não quer devolver" },
 ];
 
+// Resposta imediata — aparece assim que o tipo de caso é escolhido (grade ou
+// atalho ?caso=), antes de pedir qualquer detalhe. Mesmo registro jurídico
+// do restante do arquivo: a Clara aponta/orienta, nunca promete resultado.
+const RESPOSTA_IMEDIATA: Record<TipoCaso, { titulo: string; pontos: string[]; fonte: string }> = {
+  produto_defeito: {
+    titulo: "Prazos do Código de Defesa do Consumidor",
+    pontos: [
+      "Você tem 30 dias (produtos não duráveis) ou 90 dias (duráveis) para reclamar do defeito, a partir de quando ele aparece.",
+      "A partir da reclamação, a loja ou o fabricante têm até 30 dias para resolver o problema.",
+      "Se não resolver nesse prazo, você pode escolher entre troca do produto, devolução do dinheiro ou abatimento no preço.",
+    ],
+    fonte: "CDC, art. 18 e 26.",
+  },
+  voo_atrasado: {
+    titulo: "Seus direitos no atraso de voo",
+    pontos: [
+      "A companhia deve prestar assistência material: comunicação a partir de 1h de atraso, alimentação a partir de 2h e hospedagem/transporte a partir de 4h.",
+      "Despesas extras comprovadas (hotel, transporte, refeição) costumam ser reembolsáveis.",
+    ],
+    fonte: "Resolução ANAC 400/2016.",
+  },
+  voo_cancelado: {
+    titulo: "Seus direitos no cancelamento de voo",
+    pontos: [
+      "Você pode escolher entre reacomodação, reembolso integral ou viagem em data futura.",
+      "A companhia também deve prestar assistência material completa até a solução.",
+    ],
+    fonte: "Resolução ANAC 400/2016, art. 21 e 25.",
+  },
+  bagagem: {
+    titulo: "Seus direitos com bagagem extraviada ou danificada",
+    pontos: [
+      "A companhia tem até 7 dias (voo doméstico) ou 21 dias (internacional) para localizar bagagem extraviada.",
+      "Itens danificados, furtados ou faltantes costumam dar direito a indenização pelo valor comprovado.",
+    ],
+    fonte: "Resolução ANAC 400/2016; Convenção de Montreal.",
+  },
+  cobranca_indevida: {
+    titulo: "Seus direitos na cobrança indevida",
+    pontos: [
+      "Cobrança de algo que você não deve costuma dar direito à devolução em dobro do valor cobrado.",
+      "Negativação no Serasa/SPC sem motivo costuma gerar direito a indenização por dano moral.",
+    ],
+    fonte: "CDC, art. 42; Súmula 385 do STJ.",
+  },
+  servico_nao_entregue: {
+    titulo: "Seus direitos no serviço não entregue",
+    pontos: [
+      "Você pode exigir o cumprimento do serviço contratado, aceitar um serviço equivalente, ou cancelar com devolução integral do valor pago.",
+      "Se já tentou resolver direto com a empresa sem sucesso, uma notificação formal costuma ser o próximo passo.",
+    ],
+    fonte: "CDC, art. 35.",
+  },
+  outro: {
+    titulo: "Seus direitos como consumidor",
+    pontos: [
+      "O Código de Defesa do Consumidor protege você em diversas situações — a Clara te ajuda a identificar o caminho certo pro seu caso.",
+    ],
+    fonte: "CDC.",
+  },
+};
+
 const CIAS_AEREAS = [
   {
     id: "latam", nome: "LATAM Airlines",
@@ -131,6 +193,10 @@ export default function Page() {
   const resultadoContainerRef = useRef<HTMLDivElement | null>(null);
 
   const [tipoCaso, setTipoCaso] = useState<TipoCaso | null>(null);
+  // Sub-tela dentro do Step 2 (enviar-v2: telas curtas de 2-3 campos em vez de
+  // um formulário único por tipo). Reseta pra 1 sempre que um tipo novo é
+  // escolhido (grade ou atalho de URL) — ver escolherTipoCaso().
+  const [casoSubStep, setCasoSubStep] = useState(1);
   const descricaoCasoRef = useRef<HTMLTextAreaElement | null>(null);
   const [ciaAerea, setCiaAerea] = useState("");
 
@@ -242,6 +308,27 @@ export default function Page() {
   const totalStepsCaso = 3;
   const totalSteps = modo === "contrato" ? totalStepsContrato : totalStepsCaso;
 
+  // Atalho de anúncio: /enviar?caso=produto_defeito (etc.) pula Step 0 e a
+  // grade do Step 1, caindo direto na resposta imediata do tipo já escolhido.
+  // UTM é capturado antes disso, no module-load de lib/analytics/init.ts —
+  // não precisa de tratamento aqui. enviar_view é disparado sempre (venha ou
+  // não pelo atalho), uma vez por carregamento da página.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const casoParam = params.get("caso");
+    const tiposValidos = SITUACOES_CASO.map((s) => s.id) as string[];
+    const casoValido = casoParam && tiposValidos.includes(casoParam) ? (casoParam as TipoCaso) : null;
+    if (casoValido) {
+      setModo("caso");
+      setStep(1);
+      setTipoCaso(casoValido);
+      setCasoSubStep(1);
+      trackEvent("enviar_tipo_caso", { tipo: casoValido, origem: "link" });
+      window.history.replaceState({}, "", "/enviar");
+    }
+    trackEvent("enviar_view", { caso: casoValido ?? undefined });
+  }, []);
+
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     if (params.get("unlocked") === "true") {
@@ -327,6 +414,36 @@ export default function Page() {
     });
   }, [unlockedAnalysis, resultado, modo]);
 
+  // Telemetria de etapa — só pro fluxo "caso" (o que o teste de anúncio usa).
+  // Um id estável por tela ("tipo", "resposta_imediata", "detalhes_N", "email",
+  // "resultado") como dependência do efeito garante um único disparo por
+  // entrada na tela, mesmo com re-renders no meio do caminho.
+  const telaCasoAtual =
+    modo !== "caso" ? null :
+    step === 1 ? (tipoCaso ? "resposta_imediata" : "tipo") :
+    step === 2 ? `detalhes_${casoSubStep}` :
+    step === 3 ? "email" :
+    step === 99 ? "resultado" :
+    null;
+
+  useEffect(() => {
+    if (!telaCasoAtual) return;
+    if (telaCasoAtual === "resultado") {
+      trackEvent("enviar_resultado_visto");
+    } else {
+      trackEvent("enviar_etapa_vista", { etapa: telaCasoAtual, caso: tipoCaso ?? undefined });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [telaCasoAtual]);
+
+  // Escolha do tipo de caso na grade — reseta a sub-tela do Step 2 (um tipo
+  // novo começa do zero, mesmo se outro tipo já tinha avançado sub-telas).
+  function escolherTipoCaso(tipo: TipoCaso) {
+    setTipoCaso(tipo);
+    setCasoSubStep(1);
+    trackEvent("enviar_tipo_caso", { tipo, origem: "click" });
+  }
+
   async function registrarLead(payload: any) {
     try {
       await fetch("/api/lead", {
@@ -360,58 +477,116 @@ export default function Page() {
     if (modo === "caso") {
       if (step === 1 && !tipoCaso) { setError("Escolha o que aconteceu com você."); return; }
       if (step === 2) {
-        if (tipoCaso === "voo_atrasado") {
-          if (!nomeCompleto.trim()) { setError("Informe seu nome completo."); return; }
-          if (!numVoo.trim()) { setError("Informe o número do voo."); return; }
-          if (!dataVoo) { setError("Informe a data do voo."); return; }
-          if (!ciaAerea) { setError("Selecione a companhia aérea."); return; }
-        } else if (tipoCaso === "voo_cancelado") {
-          if (!nomeCompleto.trim()) { setError("Informe seu nome completo."); return; }
-          if (!numVoo.trim()) { setError("Informe o número do voo."); return; }
-          if (!dataVoo) { setError("Informe a data do voo."); return; }
-          if (!ciaAerea) { setError("Selecione a companhia aérea."); return; }
-          if (!voocanOferecido) { setError("Selecione o que a companhia ofereceu."); return; }
-          if (!voocanAviso) { setError("Selecione quando você soube do cancelamento."); return; }
-        } else if (tipoCaso === "bagagem") {
-          if (!nomeCompleto.trim()) { setError("Informe seu nome completo."); return; }
-          if (!numVoo.trim()) { setError("Informe o número do voo."); return; }
-          if (!dataVoo) { setError("Informe a data do voo."); return; }
-          if (!ciaAerea) { setError("Selecione a companhia aérea."); return; }
-          if (!tipoBagagem) { setError("Selecione o que aconteceu com sua bagagem."); return; }
-          if (!bagPir) { setError("Informe se você fez o PIR na companhia."); return; }
-          if (!bagValor.trim()) { setError("Informe o valor estimado do prejuízo."); return; }
-        } else if (tipoCaso === "servico_nao_entregue") {
-          if (!servNome.trim()) { setError("Informe qual serviço foi contratado."); return; }
-          if (!servEmpresa.trim()) { setError("Informe o nome da empresa."); return; }
-          if (!servValor.trim()) { setError("Informe o valor pago."); return; }
-          if (!servPrazo) { setError("Informe quando foi contratado."); return; }
-          if (!servComprovante) { setError("Informe se tem comprovante de pagamento."); return; }
-          if (!servResposta) { setError("Informe se a empresa respondeu alguma vez."); return; }
-        } else if (tipoCaso === "cobranca_indevida") {
-          if (!cobrancaTipo) { setError("Selecione o que a empresa fez."); return; }
-          if (!cobrancaEmpresa.trim()) { setError("Informe o nome da empresa."); return; }
-          if (!cobrancaValor.trim()) { setError("Informe o valor cobrado."); return; }
-          if (!cobrancaSerasa) { setError("Informe se seu nome foi ao Serasa/SPC."); return; }
-          if (!cobrancaComprovante) { setError("Informe se você tem comprovante."); return; }
-        } else if (tipoCaso === "produto_defeito") {
-          if (!prodNome.trim()) { setError("Informe o que você comprou."); return; }
-          if (!prodProblema) { setError("Selecione qual o problema."); return; }
-          if (!prodPrazo) { setError("Informe quando você comprou."); return; }
-          if (!prodOnde) { setError("Informe onde você comprou."); return; }
-          if (!prodEmpresa.trim()) { setError("Informe o nome da empresa."); return; }
-          if (!prodValor.trim()) { setError("Informe o valor do produto."); return; }
-        } else {
-          if ((descricaoCasoRef.current?.value || "").trim().length < 30) { setError("Conta um pouco mais sobre o que aconteceu."); return; }
-        }
+        const erro = validarSubStepCaso();
+        if (erro) { setError(erro); return; }
+        const maxima = maxSubStepsPorTipo(tipoCaso);
+        if (casoSubStep < maxima) { setCasoSubStep((s) => s + 1); return; }
+        setCasoSubStep(1);
       }
     }
     setStep((s) => s + 1);
   }
 
+  // Valida só os campos da sub-tela atual do Step 2 (telas curtas de 2-3
+  // campos) — o valor da causa (bagValor/cobrancaValor/servValor/prodValor)
+  // deixou de ser obrigatório em todos os tipos: pode ficar em branco e ser
+  // preenchido depois, na página do caso.
+  function validarSubStepCaso(): string | null {
+    if (tipoCaso === "voo_atrasado") {
+      if (casoSubStep === 1) {
+        if (!nomeCompleto.trim()) return "Informe seu nome completo.";
+        if (!numVoo.trim()) return "Informe o número do voo.";
+      } else if (casoSubStep === 2) {
+        if (!dataVoo) return "Informe a data do voo.";
+        if (!ciaAerea) return "Selecione a companhia aérea.";
+      }
+      return null; // substeps 3 e 4 (assistências) são opcionais
+    }
+    if (tipoCaso === "voo_cancelado") {
+      if (casoSubStep === 1) {
+        if (!nomeCompleto.trim()) return "Informe seu nome completo.";
+        if (!numVoo.trim()) return "Informe o número do voo.";
+      } else if (casoSubStep === 2) {
+        if (!dataVoo) return "Informe a data do voo.";
+        if (!ciaAerea) return "Selecione a companhia aérea.";
+      } else if (casoSubStep === 3) {
+        if (!voocanOferecido) return "Selecione o que a companhia ofereceu.";
+        if (!voocanAviso) return "Selecione quando você soube do cancelamento.";
+      }
+      return null; // substep 4 (prejuízos) é opcional
+    }
+    if (tipoCaso === "bagagem") {
+      if (casoSubStep === 1) {
+        if (!nomeCompleto.trim()) return "Informe seu nome completo.";
+        if (!numVoo.trim()) return "Informe o número do voo.";
+      } else if (casoSubStep === 2) {
+        if (!dataVoo) return "Informe a data do voo.";
+        if (!ciaAerea) return "Selecione a companhia aérea.";
+      } else if (casoSubStep === 3) {
+        if (!tipoBagagem) return "Selecione o que aconteceu com sua bagagem.";
+        if (!bagPir) return "Informe se você fez o PIR na companhia.";
+      }
+      return null; // substep 4 (valor) é opcional
+    }
+    if (tipoCaso === "cobranca_indevida") {
+      if (casoSubStep === 1) {
+        if (!cobrancaTipo) return "Selecione o que a empresa fez.";
+        if (!cobrancaEmpresa.trim()) return "Informe o nome da empresa.";
+      } else if (casoSubStep === 2) {
+        if (!cobrancaSerasa) return "Informe se seu nome foi ao Serasa/SPC.";
+      } else if (casoSubStep === 3) {
+        if (!cobrancaComprovante) return "Informe se você tem comprovante.";
+      }
+      return null; // valor (na tela 2) é opcional
+    }
+    if (tipoCaso === "produto_defeito") {
+      if (casoSubStep === 1) {
+        if (!prodNome.trim()) return "Informe o que você comprou.";
+        if (!prodProblema) return "Selecione qual o problema.";
+      } else if (casoSubStep === 2) {
+        if (!prodPrazo) return "Informe quando você comprou.";
+        if (!prodOnde) return "Informe onde você comprou.";
+      } else if (casoSubStep === 3) {
+        if (!prodEmpresa.trim()) return "Informe o nome da empresa.";
+      }
+      return null; // valor (na tela 3) é opcional
+    }
+    if (tipoCaso === "servico_nao_entregue") {
+      if (casoSubStep === 1) {
+        if (!servNome.trim()) return "Informe qual serviço foi contratado.";
+        if (!servEmpresa.trim()) return "Informe o nome da empresa.";
+      } else if (casoSubStep === 2) {
+        if (!servPrazo) return "Informe quando foi contratado.";
+      } else if (casoSubStep === 3) {
+        if (!servComprovante) return "Informe se tem comprovante de pagamento.";
+        if (!servResposta) return "Informe se a empresa respondeu alguma vez.";
+      }
+      return null; // valor (na tela 2) é opcional
+    }
+    // Fallback (!isCasoAtivo) — textarea único, sem sub-telas.
+    if ((descricaoCasoRef.current?.value || "").trim().length < 30) return "Conta um pouco mais sobre o que aconteceu.";
+    return null;
+  }
+
+  function maxSubStepsPorTipo(tipo: TipoCaso | null): number {
+    switch (tipo) {
+      case "voo_atrasado": return 4;
+      case "voo_cancelado": return 4;
+      case "bagagem": return 4;
+      case "cobranca_indevida": return 3;
+      case "produto_defeito": return 3;
+      case "servico_nao_entregue": return 3;
+      default: return 1;
+    }
+  }
+
   function back() {
     setError("");
-    if (step === 1) { setModo(null); setStep(0); }
-    else setStep((s) => Math.max(1, s - 1));
+    if (modo === "caso" && step === 2 && casoSubStep > 1) { setCasoSubStep((s) => s - 1); return; }
+    if (modo === "caso" && step === 1 && tipoCaso) { setTipoCaso(null); return; }
+    if (step === 1) { setModo(null); setStep(0); return; }
+    if (modo === "caso" && step === 3) { setCasoSubStep(maxSubStepsPorTipo(tipoCaso)); }
+    setStep((s) => Math.max(1, s - 1));
   }
 
 
@@ -1057,15 +1232,15 @@ export default function Page() {
           </Shell>
         )}
 
-        {/* CASO step 1 */}
-        {modo === "caso" && step === 1 && (
+        {/* CASO step 1 — grade de tipos (só quando nenhum tipo foi escolhido ainda) */}
+        {modo === "caso" && step === 1 && !tipoCaso && (
           <Shell title="O que aconteceu com você?" subtitle="Escolha a situação que melhor descreve o seu caso.">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               {SITUACOES_CASO.map((s) => {
                 const ativo = s.id === "voo_atrasado" || s.id === "voo_cancelado" || s.id === "bagagem" || s.id === "cobranca_indevida" || s.id === "produto_defeito" || s.id === "servico_nao_entregue";
                 return (
                   <button key={s.id} type="button"
-                    onClick={() => { if (ativo) { setTipoCaso(s.id); trackEvent("enviar_tipo_caso", { tipo: s.id }); } }}
+                    onClick={() => { if (ativo) escolherTipoCaso(s.id); }}
                     className={`rounded-[18px] border-2 p-4 text-left transition-all relative ${
                       !ativo ? "border-slate-100 bg-slate-50 cursor-not-allowed opacity-60" :
                       tipoCaso === s.id ? "border-[#D4AF37] bg-amber-50" : "border-slate-200 bg-white hover:border-slate-300"
@@ -1084,49 +1259,72 @@ export default function Page() {
                 );
               })}
             </div>
-            <Nav nextLabel="Continuar" onNext={next} onBack={back} />
+            <div className="mt-8">
+              <button type="button" onClick={back} className="rounded-full border border-slate-200 px-5 py-3 text-sm font-semibold text-slate-700">Voltar</button>
+            </div>
           </Shell>
         )}
 
-        {/* CASO step 2 — VOO ATRASADO (dados pessoais + cia + perguntas de atraso) */}
+        {/* CASO step 1 — resposta imediata (assim que o tipo é escolhido, por clique ou pelo atalho ?caso=) */}
+        {modo === "caso" && step === 1 && tipoCaso && (
+          <Shell title={RESPOSTA_IMEDIATA[tipoCaso].titulo} subtitle="Antes de pedir qualquer detalhe, veja o que a lei já garante a você.">
+            <div className="rounded-[14px] bg-blue-50 border border-blue-100 p-4 space-y-2.5">
+              {RESPOSTA_IMEDIATA[tipoCaso].pontos.map((p, i) => (
+                <div key={i} className="flex gap-2 items-start text-sm text-blue-800 leading-relaxed">
+                  <span className="mt-0.5" aria-hidden="true">•</span>
+                  <span>{p}</span>
+                </div>
+              ))}
+              <div className="text-xs text-blue-600 pt-1">Fonte: {RESPOSTA_IMEDIATA[tipoCaso].fonte} · Orientativo, a Clara aponta o caminho — não substitui um advogado.</div>
+            </div>
+            <Nav nextLabel="Montar meu plano" onNext={next} onBack={back} />
+          </Shell>
+        )}
+
+        {/* CASO step 2 — VOO ATRASADO, em 4 sub-telas curtas (dados pessoais + cia + perguntas de atraso) */}
         {modo === "caso" && step === 2 && tipoCaso === "voo_atrasado" && (
-          <Shell title="Seus dados para o caso" subtitle="A Clara vai preparar tudo com seu nome e número de voo.">
-            <div className="space-y-5">
-              <div>
-                <label className="block text-sm font-semibold text-slate-700 mb-2">Nome completo</label>
-                <input type="text" value={nomeCompleto} onChange={(e) => setNomeCompleto(e.target.value)}
-                  placeholder="Como consta no documento de identidade"
-                  className="w-full rounded-[18px] border border-slate-300 bg-white px-4 py-3 text-base outline-none" />
-              </div>
-              {/* CPF só é pedido depois, na hora do Kit Juizado (petição) — não antes do plano grátis */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <Shell title={casoSubStep === 1 ? "Seus dados" : casoSubStep === 2 ? "Seu voo" : casoSubStep === 3 ? "Sobre o atraso" : "Mais detalhes (opcional)"}
+            subtitle="A Clara vai preparar tudo com seu nome e número de voo.">
+            <SubProgress atual={casoSubStep} total={4} />
+            {casoSubStep === 1 && (
+              <div className="space-y-5">
+                <div>
+                  <label className="block text-sm font-semibold text-slate-700 mb-2">Nome completo</label>
+                  <input type="text" value={nomeCompleto} onChange={(e) => setNomeCompleto(e.target.value)}
+                    placeholder="Como consta no documento de identidade"
+                    className="w-full rounded-[18px] border border-slate-300 bg-white px-4 py-3 text-base outline-none" />
+                </div>
+                {/* CPF só é pedido depois, na hora do Kit Juizado (petição) — não antes do plano grátis */}
                 <div>
                   <label className="block text-sm font-semibold text-slate-700 mb-2">Número do voo</label>
                   <input type="text" value={numVoo} onChange={(e) => setNumVoo(e.target.value.toUpperCase())}
                     placeholder="Ex: LA1234 ou G31234"
                     className="w-full rounded-[18px] border border-slate-300 bg-white px-4 py-3 text-base outline-none" />
                 </div>
+              </div>
+            )}
+            {casoSubStep === 2 && (
+              <div className="space-y-5">
                 <div>
                   <label className="block text-sm font-semibold text-slate-700 mb-2">Data do voo</label>
                   <input type="date" value={dataVoo} onChange={(e) => setDataVoo(e.target.value)}
                     className="w-full rounded-[18px] border border-slate-300 bg-white px-4 py-3 text-base outline-none" />
                 </div>
-              </div>
-              <div>
-                <label className="block text-sm font-semibold text-slate-700 mb-3">Companhia aérea</label>
-                <div className="grid grid-cols-2 gap-2">
-                  {CIAS_AEREAS.map((cia) => (
-                    <button key={cia.id} type="button" onClick={() => setCiaAerea(cia.id)}
-                      className={`rounded-[16px] border-2 p-3 text-left transition-all ${ciaAerea === cia.id ? "border-[#D4AF37] bg-amber-50" : "border-slate-200 bg-white hover:border-slate-300"}`}>
-                      <div className="text-sm font-semibold text-[#0e2b50]">{cia.nome}</div>
-                    </button>
-                  ))}
+                <div>
+                  <label className="block text-sm font-semibold text-slate-700 mb-3">Companhia aérea</label>
+                  <div className="grid grid-cols-2 gap-2">
+                    {CIAS_AEREAS.map((cia) => (
+                      <button key={cia.id} type="button" onClick={() => setCiaAerea(cia.id)}
+                        className={`rounded-[16px] border-2 p-3 text-left transition-all ${ciaAerea === cia.id ? "border-[#D4AF37] bg-amber-50" : "border-slate-200 bg-white hover:border-slate-300"}`}>
+                        <div className="text-sm font-semibold text-[#0e2b50]">{cia.nome}</div>
+                      </button>
+                    ))}
+                  </div>
                 </div>
               </div>
-              {/* Perguntas para calcular probabilidade */}
-              <div className="rounded-[14px] bg-slate-50 border border-slate-200 p-4 space-y-4">
-                <div className="text-xs font-bold text-slate-600 uppercase tracking-wider">Detalhes do problema</div>
-
+            )}
+            {casoSubStep === 3 && (
+              <div className="space-y-5">
                 <div>
                   <label className="block text-sm font-semibold text-slate-700 mb-2">Quanto tempo de atraso?</label>
                   <div className="grid grid-cols-2 gap-2">
@@ -1145,7 +1343,6 @@ export default function Page() {
                     ))}
                   </div>
                 </div>
-
                 <div>
                   <label className="block text-sm font-semibold text-slate-700 mb-2">Recebeu voucher de alimentação?</label>
                   <div className="grid grid-cols-3 gap-2">
@@ -1161,7 +1358,10 @@ export default function Page() {
                     ))}
                   </div>
                 </div>
-
+              </div>
+            )}
+            {casoSubStep === 4 && (
+              <div className="space-y-5">
                 <div>
                   <label className="block text-sm font-semibold text-slate-700 mb-2">Recebeu voucher de hotel?</label>
                   <div className="grid grid-cols-2 gap-2">
@@ -1176,7 +1376,6 @@ export default function Page() {
                     ))}
                   </div>
                 </div>
-
                 <div>
                   <label className="block text-sm font-semibold text-slate-700 mb-2">Teve despesas extras comprovadas?</label>
                   <p className="text-xs text-slate-500 mb-2">Hotel, transporte, refeição paga do próprio bolso</p>
@@ -1193,51 +1392,56 @@ export default function Page() {
                   </div>
                 </div>
               </div>
-
-            </div>
+            )}
             {/* Telefone e documentos só são pedidos depois, na hora do Kit Juizado */}
             <Nav nextLabel="Continuar" onNext={next} onBack={back} />
           </Shell>
         )}
 
-        {/* CASO step 2 — VOO CANCELADO */}
+        {/* CASO step 2 — VOO CANCELADO, em 4 sub-telas curtas */}
         {modo === "caso" && step === 2 && tipoCaso === "voo_cancelado" && (
-          <Shell title="Seus dados para o caso" subtitle="A Clara vai preparar tudo com seu nome e número de voo.">
-            <div className="space-y-5">
-              <div>
-                <label className="block text-sm font-semibold text-slate-700 mb-2">Nome completo</label>
-                <input type="text" value={nomeCompleto} onChange={(e) => setNomeCompleto(e.target.value)}
-                  placeholder="Como consta no documento de identidade"
-                  className="w-full rounded-[18px] border border-slate-300 bg-white px-4 py-3 text-base outline-none" />
-              </div>
-              {/* CPF só é pedido depois, na hora do Kit Juizado (petição) — não antes do plano grátis */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <Shell title={casoSubStep === 1 ? "Seus dados" : casoSubStep === 2 ? "Seu voo" : casoSubStep === 3 ? "Sobre o cancelamento" : "Prejuízo adicional (opcional)"}
+            subtitle="A Clara vai preparar tudo com seu nome e número de voo.">
+            <SubProgress atual={casoSubStep} total={4} />
+            {casoSubStep === 1 && (
+              <div className="space-y-5">
+                <div>
+                  <label className="block text-sm font-semibold text-slate-700 mb-2">Nome completo</label>
+                  <input type="text" value={nomeCompleto} onChange={(e) => setNomeCompleto(e.target.value)}
+                    placeholder="Como consta no documento de identidade"
+                    className="w-full rounded-[18px] border border-slate-300 bg-white px-4 py-3 text-base outline-none" />
+                </div>
+                {/* CPF só é pedido depois, na hora do Kit Juizado (petição) — não antes do plano grátis */}
                 <div>
                   <label className="block text-sm font-semibold text-slate-700 mb-2">Número do voo</label>
                   <input type="text" value={numVoo} onChange={(e) => setNumVoo(e.target.value.toUpperCase())}
                     placeholder="Ex: LA1234 ou G31234"
                     className="w-full rounded-[18px] border border-slate-300 bg-white px-4 py-3 text-base outline-none" />
                 </div>
+              </div>
+            )}
+            {casoSubStep === 2 && (
+              <div className="space-y-5">
                 <div>
                   <label className="block text-sm font-semibold text-slate-700 mb-2">Data do voo</label>
                   <input type="date" value={dataVoo} onChange={(e) => setDataVoo(e.target.value)}
                     className="w-full rounded-[18px] border border-slate-300 bg-white px-4 py-3 text-base outline-none" />
                 </div>
-              </div>
-              <div>
-                <label className="block text-sm font-semibold text-slate-700 mb-3">Companhia aérea</label>
-                <div className="grid grid-cols-2 gap-2">
-                  {CIAS_AEREAS.map((cia) => (
-                    <button key={cia.id} type="button" onClick={() => setCiaAerea(cia.id)}
-                      className={`rounded-[16px] border-2 p-3 text-left transition-all ${ciaAerea === cia.id ? "border-[#D4AF37] bg-amber-50" : "border-slate-200 bg-white hover:border-slate-300"}`}>
-                      <div className="text-sm font-semibold text-[#0e2b50]">{cia.nome}</div>
-                    </button>
-                  ))}
+                <div>
+                  <label className="block text-sm font-semibold text-slate-700 mb-3">Companhia aérea</label>
+                  <div className="grid grid-cols-2 gap-2">
+                    {CIAS_AEREAS.map((cia) => (
+                      <button key={cia.id} type="button" onClick={() => setCiaAerea(cia.id)}
+                        className={`rounded-[16px] border-2 p-3 text-left transition-all ${ciaAerea === cia.id ? "border-[#D4AF37] bg-amber-50" : "border-slate-200 bg-white hover:border-slate-300"}`}>
+                        <div className="text-sm font-semibold text-[#0e2b50]">{cia.nome}</div>
+                      </button>
+                    ))}
+                  </div>
                 </div>
               </div>
-              <div className="rounded-[14px] bg-slate-50 border border-slate-200 p-4 space-y-4">
-                <div className="text-xs font-bold text-slate-600 uppercase tracking-wider">Sobre o cancelamento</div>
-
+            )}
+            {casoSubStep === 3 && (
+              <div className="space-y-5">
                 <div>
                   <label className="block text-sm font-semibold text-slate-700 mb-2">O que a companhia ofereceu?</label>
                   <div className="grid grid-cols-1 gap-2">
@@ -1254,7 +1458,6 @@ export default function Page() {
                     ))}
                   </div>
                 </div>
-
                 <div>
                   <label className="block text-sm font-semibold text-slate-700 mb-2">O cancelamento foi avisado com antecedência?</label>
                   <div className="grid grid-cols-1 gap-2">
@@ -1270,9 +1473,12 @@ export default function Page() {
                     ))}
                   </div>
                 </div>
-
+              </div>
+            )}
+            {casoSubStep === 4 && (
+              <div className="space-y-5">
                 <div>
-                  <label className="block text-sm font-semibold text-slate-700 mb-2">Teve prejuízo além do voo? <span className="text-slate-400 font-normal">(pode marcar mais de um)</span></label>
+                  <label className="block text-sm font-semibold text-slate-700 mb-2">Teve prejuízo além do voo? <span className="text-slate-400 font-normal">(pode marcar mais de um, ou deixar em branco)</span></label>
                   <div className="grid grid-cols-1 gap-2">
                     {[
                       { v: "hotel", l: "Hotel perdido" },
@@ -1296,50 +1502,55 @@ export default function Page() {
                   </div>
                 </div>
               </div>
-            </div>
+            )}
             <Nav nextLabel="Continuar" onNext={next} onBack={back} />
           </Shell>
         )}
 
-        {/* CASO step 2 — BAGAGEM */}
+        {/* CASO step 2 — BAGAGEM, em 4 sub-telas curtas */}
         {modo === "caso" && step === 2 && tipoCaso === "bagagem" && (
-          <Shell title="Seus dados para o caso" subtitle="A Clara vai preparar tudo com base na ANAC 400/2016 e na Convenção de Montreal.">
-            <div className="space-y-5">
-              <div>
-                <label className="block text-sm font-semibold text-slate-700 mb-2">Nome completo</label>
-                <input type="text" value={nomeCompleto} onChange={(e) => setNomeCompleto(e.target.value)}
-                  placeholder="Como consta no documento de identidade"
-                  className="w-full rounded-[18px] border border-slate-300 bg-white px-4 py-3 text-base outline-none" />
-              </div>
-              {/* CPF só é pedido depois, na hora do Kit Juizado (petição) — não antes do plano grátis */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <Shell title={casoSubStep === 1 ? "Seus dados" : casoSubStep === 2 ? "Seu voo" : casoSubStep === 3 ? "Sua bagagem" : "Valor do prejuízo (opcional)"}
+            subtitle="A Clara vai preparar tudo com base na ANAC 400/2016 e na Convenção de Montreal.">
+            <SubProgress atual={casoSubStep} total={4} />
+            {casoSubStep === 1 && (
+              <div className="space-y-5">
+                <div>
+                  <label className="block text-sm font-semibold text-slate-700 mb-2">Nome completo</label>
+                  <input type="text" value={nomeCompleto} onChange={(e) => setNomeCompleto(e.target.value)}
+                    placeholder="Como consta no documento de identidade"
+                    className="w-full rounded-[18px] border border-slate-300 bg-white px-4 py-3 text-base outline-none" />
+                </div>
+                {/* CPF só é pedido depois, na hora do Kit Juizado (petição) — não antes do plano grátis */}
                 <div>
                   <label className="block text-sm font-semibold text-slate-700 mb-2">Número do voo</label>
                   <input type="text" value={numVoo} onChange={(e) => setNumVoo(e.target.value.toUpperCase())}
                     placeholder="Ex: LA1234 ou G31234"
                     className="w-full rounded-[18px] border border-slate-300 bg-white px-4 py-3 text-base outline-none" />
                 </div>
+              </div>
+            )}
+            {casoSubStep === 2 && (
+              <div className="space-y-5">
                 <div>
                   <label className="block text-sm font-semibold text-slate-700 mb-2">Data do voo</label>
                   <input type="date" value={dataVoo} onChange={(e) => setDataVoo(e.target.value)}
                     className="w-full rounded-[18px] border border-slate-300 bg-white px-4 py-3 text-base outline-none" />
                 </div>
-              </div>
-              <div>
-                <label className="block text-sm font-semibold text-slate-700 mb-3">Companhia aérea</label>
-                <div className="grid grid-cols-2 gap-2">
-                  {CIAS_AEREAS.map((cia) => (
-                    <button key={cia.id} type="button" onClick={() => setCiaAerea(cia.id)}
-                      className={`rounded-[16px] border-2 p-3 text-left transition-all ${ciaAerea === cia.id ? "border-[#D4AF37] bg-amber-50" : "border-slate-200 bg-white hover:border-slate-300"}`}>
-                      <div className="text-sm font-semibold text-[#0e2b50]">{cia.nome}</div>
-                    </button>
-                  ))}
+                <div>
+                  <label className="block text-sm font-semibold text-slate-700 mb-3">Companhia aérea</label>
+                  <div className="grid grid-cols-2 gap-2">
+                    {CIAS_AEREAS.map((cia) => (
+                      <button key={cia.id} type="button" onClick={() => setCiaAerea(cia.id)}
+                        className={`rounded-[16px] border-2 p-3 text-left transition-all ${ciaAerea === cia.id ? "border-[#D4AF37] bg-amber-50" : "border-slate-200 bg-white hover:border-slate-300"}`}>
+                        <div className="text-sm font-semibold text-[#0e2b50]">{cia.nome}</div>
+                      </button>
+                    ))}
+                  </div>
                 </div>
               </div>
-
-              <div className="rounded-[14px] bg-slate-50 border border-slate-200 p-4 space-y-4">
-                <div className="text-xs font-bold text-slate-600 uppercase tracking-wider">Sobre sua bagagem</div>
-
+            )}
+            {casoSubStep === 3 && (
+              <div className="space-y-5">
                 <div>
                   <label className="block text-sm font-semibold text-slate-700 mb-2">O que aconteceu com sua bagagem?</label>
                   <div className="grid grid-cols-1 gap-2">
@@ -1356,7 +1567,6 @@ export default function Page() {
                     ))}
                   </div>
                 </div>
-
                 <div>
                   <label className="block text-sm font-semibold text-slate-700 mb-2">Você fez o registro na companhia (PIR)?</label>
                   <p className="text-xs text-slate-500 mb-2">PIR é o Property Irregularity Report — registro obrigatório no balcão da cia no aeroporto.</p>
@@ -1373,13 +1583,16 @@ export default function Page() {
                     ))}
                   </div>
                 </div>
-
+              </div>
+            )}
+            {casoSubStep === 4 && (
+              <div className="space-y-5">
                 <div>
                   <label className="block text-sm font-semibold text-slate-700 mb-2">Qual o valor estimado do prejuízo?</label>
-                  <p className="text-xs text-slate-500 mb-2">Some o valor dos itens perdidos, danificados ou furtados.</p>
+                  <p className="text-xs text-slate-500 mb-2">Some o valor dos itens perdidos, danificados ou furtados. Pode deixar em branco e preencher depois.</p>
                   <input type="text" inputMode="decimal" value={bagValor ? `R$ ${bagValor}` : ""} onChange={(e) => setBagValor(maskBRL(e.target.value))}
                     onBlur={() => trackEvent("enviar_valor_preenchido", { faixa: faixaSalarioMinimo(parseBRL(bagValor)) })}
-                    placeholder="R$ 0,00"
+                    placeholder="R$ 0,00 (opcional)"
                     className="w-full rounded-[18px] border border-slate-300 bg-white px-4 py-3 text-base outline-none" />
                   {avisoBagValor && (
                     <p className={`text-xs mt-1.5 font-semibold ${avisoBagValor.nivel === "acima_teto" ? "text-red-600" : "text-amber-700"}`}>
@@ -1388,16 +1601,18 @@ export default function Page() {
                   )}
                 </div>
               </div>
-            </div>
+            )}
             <Nav nextLabel="Continuar" onNext={next} onBack={back} />
           </Shell>
         )}
 
-        {/* CASO step 2 — COBRANÇA INDEVIDA / SERASA */}
+        {/* CASO step 2 — COBRANÇA INDEVIDA / SERASA, em 3 sub-telas curtas */}
         {modo === "caso" && step === 2 && tipoCaso === "cobranca_indevida" && (
-          <Shell title="Conta o que aconteceu" subtitle="A Clara vai preparar sua notificação com base nas suas respostas.">
-            <div className="space-y-5">
-              <div className="rounded-[14px] bg-slate-50 border border-slate-200 p-4 space-y-4">
+          <Shell title={casoSubStep === 1 ? "O que aconteceu" : casoSubStep === 2 ? "Valor e Serasa" : "Comprovante"}
+            subtitle="A Clara vai preparar sua notificação com base nas suas respostas.">
+            <SubProgress atual={casoSubStep} total={3} />
+            {casoSubStep === 1 && (
+              <div className="space-y-5">
                 <div>
                   <label className="block text-sm font-semibold text-slate-700 mb-2">O que a empresa fez com você?</label>
                   <div className="grid grid-cols-1 gap-2">
@@ -1414,7 +1629,6 @@ export default function Page() {
                     ))}
                   </div>
                 </div>
-
                 <div>
                   <label className="block text-sm font-semibold text-slate-700 mb-2">Qual empresa está te cobrando?</label>
                   <p className="text-xs text-slate-500 mb-2">Pode ser banco, financeira, operadora, loja — qualquer uma.</p>
@@ -1422,13 +1636,16 @@ export default function Page() {
                     placeholder="Ex: Banco X, Operadora Y, Loja Z"
                     className="w-full rounded-[18px] border border-slate-300 bg-white px-4 py-3 text-base outline-none" />
                 </div>
-
+              </div>
+            )}
+            {casoSubStep === 2 && (
+              <div className="space-y-5">
                 <div>
-                  <label className="block text-sm font-semibold text-slate-700 mb-2">Qual valor estão cobrando?</label>
-                  <p className="text-xs text-slate-500 mb-2">Mesmo que seja pequeno, a lei prevê devolução. Coloque o valor que estão cobrando.</p>
+                  <label className="block text-sm font-semibold text-slate-700 mb-2">Qual valor estão cobrando? <span className="text-slate-400 font-normal">(opcional)</span></label>
+                  <p className="text-xs text-slate-500 mb-2">Mesmo que seja pequeno, a lei prevê devolução. Pode deixar em branco e preencher depois.</p>
                   <input type="text" inputMode="decimal" value={cobrancaValor ? `R$ ${cobrancaValor}` : ""} onChange={(e) => setCobrancaValor(maskBRL(e.target.value))}
                     onBlur={() => trackEvent("enviar_valor_preenchido", { faixa: faixaSalarioMinimo(parseBRL(cobrancaValor)) })}
-                    placeholder="R$ 0,00"
+                    placeholder="R$ 0,00 (opcional)"
                     className="w-full rounded-[18px] border border-slate-300 bg-white px-4 py-3 text-base outline-none" />
                   {avisoCobrancaValor && (
                     <p className={`text-xs mt-1.5 font-semibold ${avisoCobrancaValor.nivel === "acima_teto" ? "text-red-600" : "text-amber-700"}`}>
@@ -1436,7 +1653,6 @@ export default function Page() {
                     </p>
                   )}
                 </div>
-
                 <div>
                   <label className="block text-sm font-semibold text-slate-700 mb-2">Seu nome foi para o Serasa ou SPC?</label>
                   <p className="text-xs text-slate-500 mb-2">Negativação indevida costuma gerar indenização por dano moral — mesmo sem prejuízo comprovado.</p>
@@ -1453,7 +1669,10 @@ export default function Page() {
                     ))}
                   </div>
                 </div>
-
+              </div>
+            )}
+            {casoSubStep === 3 && (
+              <div className="space-y-5">
                 <div>
                   <label className="block text-sm font-semibold text-slate-700 mb-2">Você tem algum comprovante?</label>
                   <p className="text-xs text-slate-500 mb-2">Pagamento, cancelamento, contrato — qualquer coisa que mostre que a cobrança está errada. Se não tiver, tudo bem — ainda tem como resolver.</p>
@@ -1470,16 +1689,18 @@ export default function Page() {
                   </div>
                 </div>
               </div>
-            </div>
+            )}
             <Nav nextLabel="Continuar" onNext={next} onBack={back} />
           </Shell>
         )}
 
-        {/* CASO step 2 — PRODUTO COM DEFEITO */}
+        {/* CASO step 2 — PRODUTO COM DEFEITO, em 3 sub-telas curtas (a) nome+problema (b) prazo+onde (c) empresa+valor(opcional) */}
         {modo === "caso" && step === 2 && tipoCaso === "produto_defeito" && (
-          <Shell title="Conta sobre o produto" subtitle="A Clara vai preparar sua notificação com base no CDC art. 18.">
-            <div className="space-y-5">
-              <div className="rounded-[14px] bg-slate-50 border border-slate-200 p-4 space-y-4">
+          <Shell title={casoSubStep === 1 ? "O que você comprou?" : casoSubStep === 2 ? "Quando e onde?" : "Empresa e valor"}
+            subtitle="A Clara vai preparar sua notificação com base no CDC art. 18.">
+            <SubProgress atual={casoSubStep} total={3} />
+            {casoSubStep === 1 && (
+              <div className="space-y-5">
                 <div>
                   <label className="block text-sm font-semibold text-slate-700 mb-2">O que você comprou?</label>
                   <p className="text-xs text-slate-500 mb-2">Ex: celular, geladeira, roupa, sapato…</p>
@@ -1487,7 +1708,6 @@ export default function Page() {
                     placeholder="Nome do produto"
                     className="w-full rounded-[18px] border border-slate-300 bg-white px-4 py-3 text-base outline-none" />
                 </div>
-
                 <div>
                   <label className="block text-sm font-semibold text-slate-700 mb-2">Qual o problema?</label>
                   <div className="grid grid-cols-1 gap-2">
@@ -1504,7 +1724,10 @@ export default function Page() {
                     ))}
                   </div>
                 </div>
-
+              </div>
+            )}
+            {casoSubStep === 2 && (
+              <div className="space-y-5">
                 <div>
                   <label className="block text-sm font-semibold text-slate-700 mb-2">Quando você comprou?</label>
                   <div className="grid grid-cols-1 gap-2">
@@ -1521,7 +1744,6 @@ export default function Page() {
                     ))}
                   </div>
                 </div>
-
                 <div>
                   <label className="block text-sm font-semibold text-slate-700 mb-2">Onde comprou?</label>
                   <div className="grid grid-cols-1 gap-2">
@@ -1537,38 +1759,42 @@ export default function Page() {
                     ))}
                   </div>
                 </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-sm font-semibold text-slate-700 mb-2">Qual empresa?</label>
-                    <input type="text" value={prodEmpresa} onChange={(e) => setProdEmpresa(e.target.value)}
-                      placeholder="Nome da loja/fabricante"
-                      className="w-full rounded-[18px] border border-slate-300 bg-white px-4 py-3 text-base outline-none" />
-                  </div>
-                  <div>
-                    <label className="block text-sm font-semibold text-slate-700 mb-2">Valor do produto</label>
-                    <input type="text" inputMode="decimal" value={prodValor ? `R$ ${prodValor}` : ""} onChange={(e) => setProdValor(maskBRL(e.target.value))}
-                      onBlur={() => trackEvent("enviar_valor_preenchido", { faixa: faixaSalarioMinimo(parseBRL(prodValor)) })}
-                      placeholder="R$ 0,00"
-                      className="w-full rounded-[18px] border border-slate-300 bg-white px-4 py-3 text-base outline-none" />
-                    {avisoProdValor && (
-                      <p className={`text-xs mt-1.5 font-semibold ${avisoProdValor.nivel === "acima_teto" ? "text-red-600" : "text-amber-700"}`}>
-                        ⚠ {avisoProdValor.mensagem}
-                      </p>
-                    )}
-                  </div>
+              </div>
+            )}
+            {casoSubStep === 3 && (
+              <div className="space-y-5">
+                <div>
+                  <label className="block text-sm font-semibold text-slate-700 mb-2">Qual empresa?</label>
+                  <input type="text" value={prodEmpresa} onChange={(e) => setProdEmpresa(e.target.value)}
+                    placeholder="Nome da loja/fabricante"
+                    className="w-full rounded-[18px] border border-slate-300 bg-white px-4 py-3 text-base outline-none" />
+                </div>
+                <div>
+                  <label className="block text-sm font-semibold text-slate-700 mb-2">Valor do produto <span className="text-slate-400 font-normal">(opcional)</span></label>
+                  <input type="text" inputMode="decimal" value={prodValor ? `R$ ${prodValor}` : ""} onChange={(e) => setProdValor(maskBRL(e.target.value))}
+                    onBlur={() => trackEvent("enviar_valor_preenchido", { faixa: faixaSalarioMinimo(parseBRL(prodValor)) })}
+                    placeholder="R$ 0,00 (opcional)"
+                    className="w-full rounded-[18px] border border-slate-300 bg-white px-4 py-3 text-base outline-none" />
+                  {avisoProdValor && (
+                    <p className={`text-xs mt-1.5 font-semibold ${avisoProdValor.nivel === "acima_teto" ? "text-red-600" : "text-amber-700"}`}>
+                      ⚠ {avisoProdValor.mensagem}
+                    </p>
+                  )}
+                  <p className="text-xs text-slate-400 mt-1.5">Pode deixar em branco e preencher depois.</p>
                 </div>
               </div>
-            </div>
+            )}
             <Nav nextLabel="Continuar" onNext={next} onBack={back} />
           </Shell>
         )}
 
-        {/* CASO step 2 — SERVIÇO NÃO ENTREGUE */}
+        {/* CASO step 2 — SERVIÇO NÃO ENTREGUE, em 3 sub-telas curtas */}
         {modo === "caso" && step === 2 && tipoCaso === "servico_nao_entregue" && (
-          <Shell title="Conta sobre o serviço" subtitle="A Clara vai preparar sua notificação com base no CDC art. 35.">
-            <div className="space-y-5">
-              <div className="rounded-[14px] bg-slate-50 border border-slate-200 p-4 space-y-4">
+          <Shell title={casoSubStep === 1 ? "O serviço" : casoSubStep === 2 ? "Valor e prazo" : "Comprovante e resposta"}
+            subtitle="A Clara vai preparar sua notificação com base no CDC art. 35.">
+            <SubProgress atual={casoSubStep} total={3} />
+            {casoSubStep === 1 && (
+              <div className="space-y-5">
                 <div>
                   <label className="block text-sm font-semibold text-slate-700 mb-2">Qual serviço você contratou?</label>
                   <p className="text-xs text-slate-500 mb-2">Ex: academia, curso online, reforma, delivery, assinatura…</p>
@@ -1576,27 +1802,29 @@ export default function Page() {
                     placeholder="Nome ou tipo do serviço"
                     className="w-full rounded-[18px] border border-slate-300 bg-white px-4 py-3 text-base outline-none" />
                 </div>
-
                 <div>
                   <label className="block text-sm font-semibold text-slate-700 mb-2">Qual empresa?</label>
                   <input type="text" value={servEmpresa} onChange={(e) => setServEmpresa(e.target.value)}
                     placeholder="Nome da empresa"
                     className="w-full rounded-[18px] border border-slate-300 bg-white px-4 py-3 text-base outline-none" />
                 </div>
-
+              </div>
+            )}
+            {casoSubStep === 2 && (
+              <div className="space-y-5">
                 <div>
-                  <label className="block text-sm font-semibold text-slate-700 mb-2">Qual o valor pago?</label>
+                  <label className="block text-sm font-semibold text-slate-700 mb-2">Qual o valor pago? <span className="text-slate-400 font-normal">(opcional)</span></label>
                   <input type="text" inputMode="decimal" value={servValor ? `R$ ${servValor}` : ""} onChange={(e) => setServValor(maskBRL(e.target.value))}
                     onBlur={() => trackEvent("enviar_valor_preenchido", { faixa: faixaSalarioMinimo(parseBRL(servValor)) })}
-                    placeholder="R$ 0,00"
+                    placeholder="R$ 0,00 (opcional)"
                     className="w-full rounded-[18px] border border-slate-300 bg-white px-4 py-3 text-base outline-none" />
                   {avisoServValor && (
                     <p className={`text-xs mt-1.5 font-semibold ${avisoServValor.nivel === "acima_teto" ? "text-red-600" : "text-amber-700"}`}>
                       ⚠ {avisoServValor.mensagem}
                     </p>
                   )}
+                  <p className="text-xs text-slate-400 mt-1.5">Pode deixar em branco e preencher depois.</p>
                 </div>
-
                 <div>
                   <label className="block text-sm font-semibold text-slate-700 mb-2">Quando foi contratado?</label>
                   <div className="grid grid-cols-1 gap-2">
@@ -1613,7 +1841,10 @@ export default function Page() {
                     ))}
                   </div>
                 </div>
-
+              </div>
+            )}
+            {casoSubStep === 3 && (
+              <div className="space-y-5">
                 <div>
                   <label className="block text-sm font-semibold text-slate-700 mb-2">Tem comprovante de pagamento?</label>
                   <div className="grid grid-cols-2 gap-2">
@@ -1628,7 +1859,6 @@ export default function Page() {
                     ))}
                   </div>
                 </div>
-
                 <div>
                   <label className="block text-sm font-semibold text-slate-700 mb-2">A empresa respondeu alguma vez?</label>
                   <div className="grid grid-cols-1 gap-2">
@@ -1645,7 +1875,7 @@ export default function Page() {
                   </div>
                 </div>
               </div>
-            </div>
+            )}
             <Nav nextLabel="Continuar" onNext={next} onBack={back} />
           </Shell>
         )}
@@ -1720,6 +1950,24 @@ export default function Page() {
                   <div className="text-xs text-green-600 mt-2">Orientativo · depende do caso</div>
                 </div>
               )}
+            </div>
+
+            {/* Kit Juizado como plano B — aparece aqui, logo no topo do resultado,
+                antes até do Passo 1 (e-mail pra empresa). O card completo (preço,
+                cartão/Pix, CTA de verdade) continua mais abaixo, igual antes —
+                este é só um aviso rápido de que existe um próximo passo caso o
+                e-mail não resolva. */}
+            <div className="rounded-[18px] border border-[#D4AF37]/40 bg-amber-50/60 p-5">
+              <p className="text-sm text-[#854F0B] leading-relaxed">
+                <strong>Se a loja não responder em 10 dias</strong>, o Kit Juizado (R$49,90) tem o modelo de petição pra você revisar antes de protocolar, e o passo a passo do JEC.
+              </p>
+              <button
+                type="button"
+                onClick={() => { setMostrarContrato(true); trackEvent("kit_cta_clicado", { produto: "pacote", metodo: metodoPagamento, posicao: "topo" }); }}
+                className="mt-3 rounded-full border border-[#D4AF37] text-[#854F0B] bg-white text-sm font-semibold px-4 py-2"
+              >
+                Ver o Kit Juizado →
+              </button>
             </div>
 
             <>
@@ -1994,7 +2242,7 @@ export default function Page() {
                 <>
                   <button
                     type="button"
-                    onClick={() => { setMostrarContrato(true); trackEvent("kit_cta_clicado", { produto: "pacote", metodo: metodoPagamento }); }}
+                    onClick={() => { setMostrarContrato(true); trackEvent("kit_cta_clicado", { produto: "pacote", metodo: metodoPagamento, posicao: "rodape" }); }}
                     className="w-full rounded-full bg-[#D4AF37] text-[#0e2b50] font-black text-base py-4">
                     Quero meu Kit Juizado — R$49,90 →
                   </button>
@@ -2291,6 +2539,20 @@ function OpcaoCard({ id, icon, label, desc, selecionada, onClick, cor = "blue" }
         </div>
       </div>
     </button>
+  );
+}
+
+// Indicador fino de progresso dentro do Step 2 (que agora tem várias
+// sub-telas de 2-3 campos por tipo de caso) — a barra macro de "Etapa X/3"
+// não refletiria o avanço tela a tela, e ficaria parecendo travada.
+function SubProgress({ atual, total }: { atual: number; total: number }) {
+  if (total <= 1) return null;
+  return (
+    <div className="mb-5 flex items-center gap-1.5" aria-hidden="true">
+      {Array.from({ length: total }, (_, i) => (
+        <div key={i} className={`h-1.5 flex-1 rounded-full ${i < atual ? "bg-[#2854ff]" : "bg-slate-100"}`} />
+      ))}
+    </div>
   );
 }
 
