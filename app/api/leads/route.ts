@@ -13,6 +13,7 @@ export const runtime = "nodejs";
 
 const ORIGENS_VALIDAS = ["caso", "contrato", "jec"];
 const MAX_CAMPO = 100;
+const MAX_DESCRICAO_CASO = 500;
 
 function emailValido(email: string): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
@@ -21,6 +22,11 @@ function emailValido(email: string): boolean {
 function campoOpcional(v: unknown): string | null {
   if (typeof v !== "string" || !v.trim()) return null;
   return v.trim().slice(0, MAX_CAMPO);
+}
+
+function campoOpcionalLongo(v: unknown): string | null {
+  if (typeof v !== "string" || !v.trim()) return null;
+  return v.trim().slice(0, MAX_DESCRICAO_CASO);
 }
 
 export async function POST(req: Request) {
@@ -33,6 +39,7 @@ export async function POST(req: Request) {
   const origem = String(body.origem || "");
   const tipoCaso = campoOpcional(body.tipo_caso);
   const querLembrete = body.querLembrete === true;
+  const descricaoCaso = campoOpcionalLongo(body.descricaoCaso);
   const utm = body.utm && typeof body.utm === "object" ? body.utm as Record<string, unknown> : {};
 
   if (!email || !emailValido(email)) {
@@ -50,6 +57,7 @@ export async function POST(req: Request) {
     utm_medium: campoOpcional(utm.utm_medium),
     utm_campaign: campoOpcional(utm.utm_campaign),
     quer_lembrete: querLembrete,
+    descricao_caso: descricaoCaso,
     converteu: false,
   }]);
 

@@ -9,6 +9,7 @@ import { maskBRL, parseBRL } from "@/lib/format-brl";
 import { avaliarValorCausa, faixaSalarioMinimo } from "@/lib/jec-limites";
 import { DisclaimerBox } from "@/app/components/DisclaimerBox";
 import OrientacaoOrgaos from "@/components/OrientacaoOrgaos";
+import ConsumidorGovBlock from "@/app/components/ConsumidorGovBlock";
 import { trackEvent } from "@/lib/analytics/track";
 import { lerUtm } from "@/lib/analytics/utm";
 import { useEffect, useRef, useState } from "react";
@@ -291,10 +292,11 @@ export default function Page() {
   const [docDespesas, setDocDespesas] = useState<File | null>(null);
 
   const [emailUsuario, setEmailUsuario] = useState("");
-  const [querLembrete, setQuerLembrete] = useState(false);
+  const [querLembrete, setQuerLembrete] = useState(true);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [resultado, setResultado] = useState<ResultData | null>(null);
+  const [descricaoCasoFinal, setDescricaoCasoFinal] = useState("");
   const [unlockedAnalysis, setUnlockedAnalysis] = useState(false);
   // Reanálise grátis: quando /enviar recebe ?reanalise=<caso_id> e o user
   // autenticado é dono do caso original de análise, `reanaliseDe` guarda o id
@@ -307,6 +309,18 @@ export default function Page() {
   const totalStepsContrato = 5;
   const totalStepsCaso = 3;
   const totalSteps = modo === "contrato" ? totalStepsContrato : totalStepsCaso;
+
+  // Progresso fino do fluxo "caso" — substitui a barra macro de "Etapa X/3"
+  // (que não refletia as sub-telas do Step 2). Conta as telas reais: resposta
+  // imediata (1) + sub-telas de detalhe do tipo escolhido + e-mail (1).
+  const casoTelasTotal = tipoCaso ? maxSubStepsPorTipo(tipoCaso) + 2 : 0;
+  const casoTelaIndex =
+    !tipoCaso ? 0 :
+    step === 1 ? 1 :
+    step === 2 ? 1 + casoSubStep :
+    step === 3 ? casoTelasTotal :
+    step === 99 ? casoTelasTotal :
+    0;
 
   // Atalho de anúncio: /enviar?caso=produto_defeito (etc.) pula Step 0 e a
   // grade do Step 1, caindo direto na resposta imediata do tipo já escolhido.
@@ -323,7 +337,7 @@ export default function Page() {
       setStep(1);
       setTipoCaso(casoValido);
       setCasoSubStep(1);
-      trackEvent("enviar_tipo_caso", { tipo: casoValido, origem: "link" });
+      trackEvent("enviar_tipo_caso", { tipo: casoValido, caso: casoValido, origem: "link" });
       window.history.replaceState({}, "", "/enviar");
     }
     trackEvent("enviar_view", { caso: casoValido ?? undefined });
@@ -441,7 +455,7 @@ export default function Page() {
   function escolherTipoCaso(tipo: TipoCaso) {
     setTipoCaso(tipo);
     setCasoSubStep(1);
-    trackEvent("enviar_tipo_caso", { tipo, origem: "click" });
+    trackEvent("enviar_tipo_caso", { tipo, caso: tipo, origem: "click" });
   }
 
   async function registrarLead(payload: any) {
@@ -641,7 +655,6 @@ export default function Page() {
 
   async function analisarCaso() {
     if (!emailValido(emailUsuario)) { setError("Informe seu e-mail para receber os documentos"); return; }
-    salvarLead({ email: emailUsuario, origem: "caso", tipo_caso: tipoCaso ?? undefined, querLembrete, utm: lerUtm() });
     try {
       setLoading(true); setError(""); setResultado(null);
       let descricaoCaso = descricaoCasoRef.current?.value || "";
@@ -692,7 +705,8 @@ export default function Page() {
             nao: "não fez PIR",
             tentei_nao_consegui: "tentou mas não conseguiu registrar PIR",
           };
-          descricaoCaso += ` Ocorrência: ${bagLabel[tipoBagagem] || tipoBagagem}. PIR: ${pirLabel[bagPir] || bagPir}. Valor estimado do prejuízo: R$ ${bagValor}.`;
+          const bagValorTxt = bagValor.trim() ? ` Valor estimado do prejuízo: R$ ${bagValor}.` : "";
+          descricaoCaso += ` Ocorrência: ${bagLabel[tipoBagagem] || tipoBagagem}. PIR: ${pirLabel[bagPir] || bagPir}.${bagValorTxt}`;
         }
       } else if (tipoCaso === "servico_nao_entregue") {
         const prazoLabel: Record<string,string> = {
@@ -707,8 +721,9 @@ export default function Page() {
           prometeu_nao_entregou: "prometeu entregar mas não entregou",
           prometeu_nao_devolveu: "disse que ia devolver mas não devolveu",
         };
+        const servValorTxt = servValor.trim() ? ` Valor pago: R$ ${servValor}.` : "";
         descricaoCaso =
-          `Serviço contratado: ${servNome}. Empresa: ${servEmpresa}. Valor pago: R$ ${servValor}. ` +
+          `Serviço contratado: ${servNome}. Empresa: ${servEmpresa}.${servValorTxt} ` +
           `Contratado há: ${prazoLabel[servPrazo] || servPrazo}. Comprovante: ${compLabel[servComprovante] || servComprovante}. ` +
           `Retorno da empresa: ${respLabel[servResposta] || servResposta}.`;
       } else if (tipoCaso === "cobranca_indevida") {
@@ -720,9 +735,10 @@ export default function Page() {
         };
         const serasaLabel: Record<string,string> = { sim: "sim", nao: "não", nao_sei: "não sabe ainda" };
         const compLabel: Record<string,string> = { sim: "sim, tem comprovante", nao: "não tem comprovante" };
+        const cobrancaValorTxt = cobrancaValor.trim() ? ` Valor cobrado: R$ ${cobrancaValor}.` : "";
         descricaoCaso =
-          `Situação: ${tpLabel[cobrancaTipo] || cobrancaTipo}. Empresa: ${cobrancaEmpresa}. ` +
-          `Valor cobrado: R$ ${cobrancaValor}. Negativação (Serasa/SPC): ${serasaLabel[cobrancaSerasa] || cobrancaSerasa}. ` +
+          `Situação: ${tpLabel[cobrancaTipo] || cobrancaTipo}. Empresa: ${cobrancaEmpresa}.${cobrancaValorTxt} ` +
+          `Negativação (Serasa/SPC): ${serasaLabel[cobrancaSerasa] || cobrancaSerasa}. ` +
           `Comprovante: ${compLabel[cobrancaComprovante] || cobrancaComprovante}.`;
       } else if (tipoCaso === "produto_defeito") {
         const probLabel: Record<string,string> = {
@@ -742,11 +758,14 @@ export default function Page() {
           site_app: "site/app (compra online)",
           marketplace: "marketplace (Mercado Livre, Shopee, etc)",
         };
+        const prodValorTxt = prodValor.trim() ? ` Valor: R$ ${prodValor}.` : "";
         descricaoCaso =
           `Produto: ${prodNome}. Problema: ${probLabel[prodProblema] || prodProblema}. ` +
           `Comprado ${prazoLabel[prodPrazo] || prodPrazo} em ${ondeLabel[prodOnde] || prodOnde}. ` +
-          `Empresa: ${prodEmpresa}. Valor: R$ ${prodValor}.`;
+          `Empresa: ${prodEmpresa}.${prodValorTxt}`;
       }
+      setDescricaoCasoFinal(descricaoCaso);
+      salvarLead({ email: emailUsuario, origem: "caso", tipo_caso: tipoCaso ?? undefined, querLembrete, descricaoCaso, utm: lerUtm() });
       const situacao = SITUACOES_CASO.find((s) => s.id === tipoCaso);
       const res = await fetch("/api/analyze-pdf", {
         method: "POST",
@@ -792,7 +811,7 @@ export default function Page() {
 
       setResultado(data);
       setEmailCopiaToken(token);
-      trackEvent("plano_gerado");
+      trackEvent("plano_gerado", { caso: tipoCaso ?? undefined });
       registrarLead({ email: emailUsuario, modo: "caso", tipoCaso, ciaAerea, evento: "caso_gerado" });
       // Manda uma cópia do e-mail grátis pro próprio usuário — não bloqueia a
       // navegação se falhar. Só dispara quando temos o token assinado.
@@ -854,11 +873,14 @@ export default function Page() {
       const tipoLabel: Record<string, string> = { voo_atrasado: "atraso do voo", voo_cancelado: "cancelamento do voo", bagagem: "problema com bagagem" };
       descricao = `Passageiro ${nomeCompleto}${cpf ? ", CPF " + cpf : ""}. Voo ${numVoo}${dataFmt ? " em " + dataFmt : ""}. ${SITUACOES_CASO.find((s) => s.id === tipoCaso)?.titulo || tipoLabel[tipoCaso!] || ""}.`;
     } else if (tipoCaso === "cobranca_indevida") {
-      descricao = `Empresa: ${cobrancaEmpresa}. Valor cobrado: R$ ${cobrancaValor}. Negativação (Serasa/SPC): ${cobrancaSerasa === "sim" ? "sim" : cobrancaSerasa === "nao" ? "não" : "não sabe ainda"}.`;
+      const valorTxt = cobrancaValor.trim() ? ` Valor cobrado: R$ ${cobrancaValor}.` : "";
+      descricao = `Empresa: ${cobrancaEmpresa}.${valorTxt} Negativação (Serasa/SPC): ${cobrancaSerasa === "sim" ? "sim" : cobrancaSerasa === "nao" ? "não" : "não sabe ainda"}.`;
     } else if (tipoCaso === "produto_defeito") {
-      descricao = `Produto: ${prodNome}. Empresa: ${prodEmpresa}. Valor: R$ ${prodValor}.`;
+      const valorTxt = prodValor.trim() ? ` Valor: R$ ${prodValor}.` : "";
+      descricao = `Produto: ${prodNome}. Empresa: ${prodEmpresa}.${valorTxt}`;
     } else if (tipoCaso === "servico_nao_entregue") {
-      descricao = `Serviço: ${servNome}. Empresa: ${servEmpresa}. Valor pago: R$ ${servValor}.`;
+      const valorTxt = servValor.trim() ? ` Valor pago: R$ ${servValor}.` : "";
+      descricao = `Serviço: ${servNome}. Empresa: ${servEmpresa}.${valorTxt}`;
     }
 
     // Salva o e-mail gerado no localStorage pra /sucesso mostrar
@@ -884,7 +906,7 @@ export default function Page() {
     if (isVoo && nomeCompleto) {
       descricaoCurta = `${situacaoTitulo} — ${nomeCompleto}${numVoo ? ` · Voo ${numVoo}` : ""}`;
     } else if (tipoCaso === "cobranca_indevida" && cobrancaEmpresa) {
-      descricaoCurta = `Cobrança indevida — ${cobrancaEmpresa} · R$ ${cobrancaValor}`;
+      descricaoCurta = `Cobrança indevida — ${cobrancaEmpresa}${cobrancaValor.trim() ? ` · R$ ${cobrancaValor}` : ""}`;
     } else if (tipoCaso === "produto_defeito" && prodNome) {
       descricaoCurta = `Produto defeituoso — ${prodNome}${prodEmpresa ? ` · ${prodEmpresa}` : ""}`;
     } else if (tipoCaso === "servico_nao_entregue" && servNome) {
@@ -1085,18 +1107,35 @@ export default function Page() {
           </a>
         </div>
 
-        {/* Progresso */}
-        {showProgress && (
-          <div className="mb-6 rounded-[24px] border border-slate-200 bg-white p-5">
-            <div className="mb-2 flex items-center justify-between">
-              <span className="text-sm font-semibold text-slate-600">Etapa</span>
-              <span className="text-sm font-semibold text-[#2854ff]">{Math.min(progressStep, totalSteps)}/{totalSteps}</span>
+        {/* Progresso — uma barra só. No fluxo "caso" com tipo já escolhido,
+            conta as telas reais (resposta imediata + sub-telas + e-mail); na
+            grade inicial (sem tipo) e no fluxo "contrato", usa a etapa macro. */}
+        {modo === "caso" && tipoCaso ? (
+          casoTelaIndex > 0 && (
+            <div className="mb-6 rounded-[24px] border border-slate-200 bg-white p-5">
+              <div className="mb-2 flex items-center justify-between">
+                <span className="text-sm font-semibold text-slate-600">Passo</span>
+                <span className="text-sm font-semibold text-[#2854ff]">{casoTelaIndex} de {casoTelasTotal}</span>
+              </div>
+              <div className="h-3 rounded-full bg-slate-100">
+                <div className="h-3 rounded-full bg-[#2854ff] transition-all duration-500"
+                  style={{ width: `${(casoTelaIndex / casoTelasTotal) * 100}%` }} />
+              </div>
             </div>
-            <div className="h-3 rounded-full bg-slate-100">
-              <div className="h-3 rounded-full bg-[#2854ff] transition-all duration-500"
-                style={{ width: `${(Math.min(progressStep, totalSteps) / totalSteps) * 100}%` }} />
+          )
+        ) : (
+          showProgress && modo !== "caso" && (
+            <div className="mb-6 rounded-[24px] border border-slate-200 bg-white p-5">
+              <div className="mb-2 flex items-center justify-between">
+                <span className="text-sm font-semibold text-slate-600">Etapa</span>
+                <span className="text-sm font-semibold text-[#2854ff]">{Math.min(progressStep, totalSteps)}/{totalSteps}</span>
+              </div>
+              <div className="h-3 rounded-full bg-slate-100">
+                <div className="h-3 rounded-full bg-[#2854ff] transition-all duration-500"
+                  style={{ width: `${(Math.min(progressStep, totalSteps) / totalSteps) * 100}%` }} />
+              </div>
             </div>
-          </div>
+          )
         )}
 
         {error && (
@@ -1285,7 +1324,6 @@ export default function Page() {
         {modo === "caso" && step === 2 && tipoCaso === "voo_atrasado" && (
           <Shell title={casoSubStep === 1 ? "Seus dados" : casoSubStep === 2 ? "Seu voo" : casoSubStep === 3 ? "Sobre o atraso" : "Mais detalhes (opcional)"}
             subtitle="A Clara vai preparar tudo com seu nome e número de voo.">
-            <SubProgress atual={casoSubStep} total={4} />
             {casoSubStep === 1 && (
               <div className="space-y-5">
                 <div>
@@ -1402,7 +1440,6 @@ export default function Page() {
         {modo === "caso" && step === 2 && tipoCaso === "voo_cancelado" && (
           <Shell title={casoSubStep === 1 ? "Seus dados" : casoSubStep === 2 ? "Seu voo" : casoSubStep === 3 ? "Sobre o cancelamento" : "Prejuízo adicional (opcional)"}
             subtitle="A Clara vai preparar tudo com seu nome e número de voo.">
-            <SubProgress atual={casoSubStep} total={4} />
             {casoSubStep === 1 && (
               <div className="space-y-5">
                 <div>
@@ -1511,7 +1548,6 @@ export default function Page() {
         {modo === "caso" && step === 2 && tipoCaso === "bagagem" && (
           <Shell title={casoSubStep === 1 ? "Seus dados" : casoSubStep === 2 ? "Seu voo" : casoSubStep === 3 ? "Sua bagagem" : "Valor do prejuízo (opcional)"}
             subtitle="A Clara vai preparar tudo com base na ANAC 400/2016 e na Convenção de Montreal.">
-            <SubProgress atual={casoSubStep} total={4} />
             {casoSubStep === 1 && (
               <div className="space-y-5">
                 <div>
@@ -1610,7 +1646,6 @@ export default function Page() {
         {modo === "caso" && step === 2 && tipoCaso === "cobranca_indevida" && (
           <Shell title={casoSubStep === 1 ? "O que aconteceu" : casoSubStep === 2 ? "Valor e Serasa" : "Comprovante"}
             subtitle="A Clara vai preparar sua notificação com base nas suas respostas.">
-            <SubProgress atual={casoSubStep} total={3} />
             {casoSubStep === 1 && (
               <div className="space-y-5">
                 <div>
@@ -1698,7 +1733,6 @@ export default function Page() {
         {modo === "caso" && step === 2 && tipoCaso === "produto_defeito" && (
           <Shell title={casoSubStep === 1 ? "O que você comprou?" : casoSubStep === 2 ? "Quando e onde?" : "Empresa e valor"}
             subtitle="A Clara vai preparar sua notificação com base no CDC art. 18.">
-            <SubProgress atual={casoSubStep} total={3} />
             {casoSubStep === 1 && (
               <div className="space-y-5">
                 <div>
@@ -1792,7 +1826,6 @@ export default function Page() {
         {modo === "caso" && step === 2 && tipoCaso === "servico_nao_entregue" && (
           <Shell title={casoSubStep === 1 ? "O serviço" : casoSubStep === 2 ? "Valor e prazo" : "Comprovante e resposta"}
             subtitle="A Clara vai preparar sua notificação com base no CDC art. 35.">
-            <SubProgress atual={casoSubStep} total={3} />
             {casoSubStep === 1 && (
               <div className="space-y-5">
                 <div>
@@ -2087,10 +2120,13 @@ export default function Page() {
               })()}
             </div>
 
-            {/* Passo 2 */}
+            {/* Passo 2 — Consumidor.gov.br guiado (escada de resolução) */}
+            <ConsumidorGovBlock tipoCaso={tipoCaso!} descricaoCaso={descricaoCasoFinal} />
+
+            {/* Passo 3 */}
             <div className="rounded-[24px] border border-amber-200 bg-white p-6">
               <div className="flex items-center gap-3 mb-4">
-                <div className="w-8 h-8 rounded-full bg-amber-100 flex items-center justify-center text-amber-700 font-bold text-sm flex-shrink-0">2</div>
+                <div className="w-8 h-8 rounded-full bg-amber-100 flex items-center justify-center text-amber-700 font-bold text-sm flex-shrink-0">3</div>
                 <div>
                   <div className="text-xs font-semibold text-amber-600 uppercase tracking-wider">Se a empresa não responder em 10 dias</div>
                   <div className="text-lg font-bold text-[#0e2b50]">
@@ -2127,10 +2163,10 @@ export default function Page() {
               <OrientacaoOrgaos tipoCaso={tipoCaso as "voo_atrasado" | "voo_cancelado" | "bagagem" | "produto_defeito" | "servico_nao_entregue" | "cobranca_indevida"} numVoo={numVoo} />
             </div>
 
-            {/* Passo 3 */}
+            {/* Passo 4 */}
             <div className="rounded-[24px] border-2 border-[#D4AF37] bg-white p-6">
               <div className="flex items-center gap-3 mb-4">
-                <div className="w-8 h-8 rounded-full bg-amber-50 border border-[#D4AF37] flex items-center justify-center text-[#D4AF37] font-bold text-sm flex-shrink-0">3</div>
+                <div className="w-8 h-8 rounded-full bg-amber-50 border border-[#D4AF37] flex items-center justify-center text-[#D4AF37] font-bold text-sm flex-shrink-0">4</div>
                 <div>
                   <div className="text-xs font-semibold text-[#854F0B] uppercase tracking-wider">
                     {avisoValorAtivo?.nivel === "acima_teto" ? "Esse valor passa do teto do Juizado"
@@ -2162,7 +2198,7 @@ export default function Page() {
                         tipoCaso === "cobranca_indevida" ? "Protocolo do Procon ou Banco Central" :
                         tipoCaso === "produto_defeito" ? "Protocolo do Procon ou Reclame Aqui" :
                         "Protocolo do Procon ou consumidor.gov.br",
-                      desc: "da Etapa 2",
+                      desc: "da Etapa 3",
                       req: true,
                     },
                     { doc: "Assinatura digital ou presença no fórum", req: true },
@@ -2539,20 +2575,6 @@ function OpcaoCard({ id, icon, label, desc, selecionada, onClick, cor = "blue" }
         </div>
       </div>
     </button>
-  );
-}
-
-// Indicador fino de progresso dentro do Step 2 (que agora tem várias
-// sub-telas de 2-3 campos por tipo de caso) — a barra macro de "Etapa X/3"
-// não refletiria o avanço tela a tela, e ficaria parecendo travada.
-function SubProgress({ atual, total }: { atual: number; total: number }) {
-  if (total <= 1) return null;
-  return (
-    <div className="mb-5 flex items-center gap-1.5" aria-hidden="true">
-      {Array.from({ length: total }, (_, i) => (
-        <div key={i} className={`h-1.5 flex-1 rounded-full ${i < atual ? "bg-[#2854ff]" : "bg-slate-100"}`} />
-      ))}
-    </div>
   );
 }
 

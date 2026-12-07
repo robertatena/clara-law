@@ -5,14 +5,15 @@
 
 import { transporter, emailConfigurado } from "@/lib/mailer";
 import { signLeadUnsubToken } from "@/lib/lead-unsub-token";
+import { signLeadStatusToken } from "@/lib/lead-status-token";
 
 const APP_URL = process.env.NEXT_PUBLIC_APP_URL || "https://www.claralaw.com.br";
 
 function montarHtml(tipoCaso: string | null, leadId: string): string {
-  // Sem um "caso" persistido pra reabrir (o plano grátis não salva o plano
-  // gerado, só a intenção) — o link de volta reabre o wizard no tipo certo,
-  // não resgata o plano em si.
-  const linkRetomar = tipoCaso ? `${APP_URL}/enviar?retomar=${encodeURIComponent(tipoCaso)}` : `${APP_URL}/enviar`;
+  // Link direto pro checkout do Kit Juizado já com o caso desse lead
+  // (tipo_caso + descricao_caso) — evita reabrir o wizard do zero depois
+  // de 10 dias. Ver app/api/leads/checkout.
+  const linkRetomar = `${APP_URL}/api/leads/checkout?token=${encodeURIComponent(signLeadStatusToken(leadId))}&origem=email_d10`;
   const linkDescadastro = `${APP_URL}/api/leads/descadastrar?token=${encodeURIComponent(signLeadUnsubToken(leadId))}`;
 
   return `<!DOCTYPE html>
@@ -35,7 +36,7 @@ function montarHtml(tipoCaso: string | null, leadId: string): string {
 
       <div style="text-align:center;margin:24px 0;">
         <a href="${linkRetomar}" style="display:inline-block;background:#D4AF37;color:#1a2340;font-weight:800;font-size:15px;padding:14px 28px;border-radius:40px;text-decoration:none;">
-          Continuar meu caso →
+          Hora do Juizado →
         </a>
       </div>
 
