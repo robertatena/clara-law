@@ -19,6 +19,8 @@ const TIPOS_VALIDOS = [
 const PROD_PROBLEMA_VALIDOS = ["defeito_entrega", "parou_pouco_tempo", "diferente_anunciado", "nao_entregue"];
 const PROD_ONDE_VALIDOS = ["loja_fisica", "site_app", "marketplace"];
 const PROD_PRAZO_VALIDOS = ["ate_30d", "30_90d", "90d_6m", "mais_6m"];
+// Só relevante para tipoCaso === "servico_nao_entregue".
+const SERV_PRAZO_VALIDOS = ["menos_7d", "7_30d", "30_90d", "mais_90d"];
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -37,6 +39,7 @@ export async function POST(req: Request) {
   const prodProblemaRaw = body.prodProblema !== undefined && body.prodProblema !== null ? String(body.prodProblema) : "";
   const prodOndeRaw = body.prodOnde !== undefined && body.prodOnde !== null ? String(body.prodOnde) : "";
   const prodPrazoRaw = body.prodPrazo !== undefined && body.prodPrazo !== null ? String(body.prodPrazo) : "";
+  const servPrazoRaw = body.servPrazo !== undefined && body.servPrazo !== null ? String(body.servPrazo) : "";
 
   // (b) validação e limite de tamanho de cada campo — rejeita com 400 em
   // vez de truncar silenciosamente (truncar esconde o problema do chamador
@@ -67,11 +70,14 @@ export async function POST(req: Request) {
   if (prodPrazoRaw && !PROD_PRAZO_VALIDOS.includes(prodPrazoRaw)) {
     return NextResponse.json({ error: "prodPrazo_invalido" }, { status: 400 });
   }
+  if (servPrazoRaw && !SERV_PRAZO_VALIDOS.includes(servPrazoRaw)) {
+    return NextResponse.json({ error: "servPrazo_invalido" }, { status: 400 });
+  }
 
   const { assunto, corpo } = gerarEmailEmpresa(tipoCaso, descricao, {
     nome: ciaNome || undefined,
     email: ciaEmail || undefined,
-  }, prodProblemaRaw || undefined, prodOndeRaw || undefined, prodPrazoRaw || undefined);
+  }, prodProblemaRaw || undefined, prodOndeRaw || undefined, prodPrazoRaw || undefined, servPrazoRaw || undefined);
 
   let token: string;
   try {

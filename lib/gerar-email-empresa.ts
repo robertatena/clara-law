@@ -19,7 +19,8 @@ export function gerarEmailEmpresa(
   cia: { nome?: string; email?: string } | undefined,
   prodProblema?: string,
   prodOnde?: string,
-  prodPrazo?: string
+  prodPrazo?: string,
+  servPrazo?: string
 ): { assunto: string; corpo: string } {
   const descricao = removerLinks(descricaoBruta);
   const tipoLabel = tipo === "voo_atrasado" ? "ATRASO DE VOO" : tipo === "voo_cancelado" ? "CANCELAMENTO DE VOO" : tipo === "bagagem" ? "EXTRAVIO / DANO DE BAGAGEM" : "PROBLEMA DE CONSUMO";
@@ -72,6 +73,15 @@ recusa expressa e será utilizado como prova nos procedimentos acima.`;
   const rodapeGenerico = (n: string) =>
     `Atenciosamente,\n\n${n || "[SEU NOME COMPLETO]"}\n\n` +
     `(Informação gerada pela plataforma educacional Clara Law — claralaw.com.br. Este e-mail é enviado pelo próprio consumidor.)`;
+
+  // Art. 49 só se aplica a contratação online/à distância — o formulário de
+  // "serviço não entregue" não pergunta onde/como foi contratado, por isso o
+  // texto se autocondiciona ("se a contratação foi online"); servPrazo (que
+  // tem o bucket exato "menos_7d") evita mostrar a cláusula quando já
+  // sabemos ser impossível (contratado há mais de 7 dias).
+  const clausulaArrependimentoServico = servPrazo === "menos_7d"
+    ? `\n\n  • Art. 49 (compras online / à distância) — Se a contratação foi online e\n    há até 7 (sete) dias, tenho ainda direito de arrependimento, contado da\n    assinatura do contrato ou do recebimento do serviço, com devolução\n    imediata e integral dos valores pagos.`
+    : "";
 
   // "produto_defeito" não é um fundamento jurídico único — prodProblema
   // distingue 3 situações com bases legais diferentes no CDC:
@@ -315,8 +325,8 @@ ${sep}
 ADVERTÊNCIA FINAL
 ${sep}
 
-Na ausência de resposta satisfatória no prazo indicado, serão adotadas,
-imediata e cumulativamente, as seguintes medidas:
+Na ausência de resposta no prazo de 10 (dez) dias ou de reparo do produto
+no prazo de 30 (trinta) dias, serão adotadas as seguintes medidas:
 
   1. Reclamação formal no Procon;
   2. Registro no Portal consumidor.gov.br;
@@ -589,10 +599,6 @@ em especial:
             eventualmente antecipada, monetariamente atualizada, e a perdas
             e danos;
 
-  • Art. 49 (compras online / à distância) — Direito de arrependimento em até
-    7 (sete) dias, contados da assinatura do contrato ou do recebimento do
-    serviço, com devolução imediata e integral dos valores pagos;
-
   • Art. 20 — Vício ou má qualidade do serviço gera direito à reexecução, à
     restituição da quantia paga ou ao abatimento proporcional do preço,
     à escolha do consumidor;
@@ -600,7 +606,7 @@ em especial:
   • Art. 14 — Responsabilidade objetiva do fornecedor pelo defeito na
     prestação do serviço;
 
-  • Art. 6º, VI — Direito à efetiva reparação de danos patrimoniais e morais.
+  • Art. 6º, VI — Direito à efetiva reparação de danos patrimoniais e morais.${clausulaArrependimentoServico}
 
 ${sep}
 III. DOS PEDIDOS

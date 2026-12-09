@@ -822,7 +822,7 @@ export default function Page() {
       try { data = JSON.parse(raw); } catch { data = {}; }
       if (!data.plano_acao) data.plano_acao = {};
       data.plano_acao.resumo_direitos = data.plano_acao.resumo_direitos || gerarResumoDireitos(tipoCaso!, cia, prodProblema, prodOnde, prodPrazo);
-      data.plano_acao.pedidos_cabiveis = data.plano_acao.pedidos_cabiveis || pedidosCabiveis(tipoCaso!);
+      data.plano_acao.pedidos_cabiveis = data.plano_acao.pedidos_cabiveis || pedidosCabiveis(tipoCaso!, prodProblema);
 
       // O e-mail de notificação e o token pra mandar cópia são sempre gerados
       // no SERVIDOR (/api/caso/preparar-email) — nunca confiamos em
@@ -841,6 +841,7 @@ export default function Page() {
             prodProblema: tipoCaso === "produto_defeito" ? prodProblema : undefined,
             prodOnde: tipoCaso === "produto_defeito" ? prodOnde : undefined,
             prodPrazo: tipoCaso === "produto_defeito" ? prodPrazo : undefined,
+            servPrazo: tipoCaso === "servico_nao_entregue" ? servPrazo : undefined,
           }),
         });
         const prepData = await prepRes.json();
@@ -850,7 +851,7 @@ export default function Page() {
         }
       } catch { /* segue com o fallback abaixo */ }
       if (!data.plano_acao.email_empresa) {
-        data.plano_acao.email_empresa = gerarEmailEmpresa(tipoCaso!, descricaoCaso, ciaParaEmail, prodProblema, prodOnde, prodPrazo);
+        data.plano_acao.email_empresa = gerarEmailEmpresa(tipoCaso!, descricaoCaso, ciaParaEmail, prodProblema, prodOnde, prodPrazo, servPrazo);
       }
 
       setResultado(data);
@@ -930,7 +931,7 @@ export default function Page() {
 
     // Salva o e-mail gerado no localStorage pra /sucesso mostrar
     try {
-      const emailGerado = gerarEmailEmpresa(tipoCaso!, descricao, ciaParaEmail, prodProblema, prodOnde, prodPrazo);
+      const emailGerado = gerarEmailEmpresa(tipoCaso!, descricao, ciaParaEmail, prodProblema, prodOnde, prodPrazo, servPrazo);
       const paraEmpresa =
         isVoo ? (cia && cia.id !== "outra" && cia.email ? cia.email : "consulte o site da companhia") :
         tipoCaso === "cobranca_indevida" ? "consulte o site da empresa (SAC)" :
@@ -2024,7 +2025,9 @@ export default function Page() {
                 <span className="text-3xl">{SITUACOES_CASO.find(s => s.id === tipoCaso)?.icon || "⚡"}</span>
                 <div>
                   <div className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Seu caso</div>
-                  <div className="text-xl font-bold text-[#0e2b50]">{SITUACOES_CASO.find(s => s.id === tipoCaso)?.titulo}</div>
+                  <div className="text-xl font-bold text-[#0e2b50]">
+                    {tipoCaso === "produto_defeito" && prodProblema === "nao_entregue" ? "Produto não foi entregue" : SITUACOES_CASO.find(s => s.id === tipoCaso)?.titulo}
+                  </div>
                 </div>
               </div>
               {resultado.plano_acao?.resumo_direitos && (
@@ -2959,7 +2962,7 @@ function gerarResumoDireitos(tipo: TipoCaso, cia: typeof CIAS_AEREAS[0] | undefi
   }
 }
 
-function pedidosCabiveis(tipo: TipoCaso): string[] {
+function pedidosCabiveis(tipo: TipoCaso, prodProblema?: string): string[] {
   switch (tipo) {
     case "voo_atrasado":
       return [
@@ -2984,6 +2987,16 @@ function pedidosCabiveis(tipo: TipoCaso): string[] {
         "Eventual dano moral, especialmente em caso de negativação indevida",
       ];
     case "produto_defeito":
+      // "nao_entregue" é descumprimento de oferta (art. 35) — abatimento
+      // proporcional não cabe aqui (não houve entrega parcial a abater).
+      if (prodProblema === "nao_entregue") {
+        return [
+          "Entrega do produto, nos termos da oferta",
+          "Produto equivalente, em substituição",
+          "Cancelamento da compra com devolução integral do valor pago",
+          "Eventual dano moral, dependendo do caso",
+        ];
+      }
       return [
         "Substituição do produto",
         "Devolução do valor pago",
