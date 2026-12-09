@@ -21,16 +21,15 @@ const INTRO_POR_TIPO: Record<string, string> = {
 export function gerarTextoConsumidorGov(tipo: string, descricaoBruta: string): string {
   const descricao = removerLinks(descricaoBruta || "").trim();
 
-  const matchEmpresa = descricao.match(/Empresa: ([^.]+)\./);
-  const matchCia = descricao.match(/pela ([^.]+)\./);
-  const empresa = matchEmpresa?.[1]?.trim() || matchCia?.[1]?.trim() || "";
-
+  // Não acrescenta um cabeçalho "Empresa envolvida: X" separado — a empresa
+  // já aparece dentro da própria descricao (seja no padrão "Empresa: X."
+  // dos tipos sem voo, seja no "pela X." dos tipos de voo). Repetir aqui
+  // criava duplicação visível no texto final.
   const intro = INTRO_POR_TIPO[tipo] || "Tive um problema de consumo que ainda não foi resolvido pela empresa.";
-  const empresaLinha = empresa ? `Empresa envolvida: ${empresa}.\n\n` : "";
 
   return `${intro}
 
-${empresaLinha}${descricao}
+${descricao}
 
 Já entrei em contato com a empresa por e-mail, mas ainda não obtive uma solução. Peço a intervenção desta plataforma para que a empresa responda e resolva o problema.`;
 }

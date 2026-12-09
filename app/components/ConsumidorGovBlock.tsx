@@ -27,12 +27,12 @@ export default function ConsumidorGovBlock({ tipoCaso, descricaoCaso }: { tipoCa
       <div className="flex items-center gap-3 mb-4">
         <div className="w-8 h-8 rounded-full bg-amber-100 flex items-center justify-center text-amber-700 font-bold text-sm flex-shrink-0">2</div>
         <div>
-          <div className="text-xs font-semibold text-amber-600 uppercase tracking-wider">Se a empresa não responder em 3 dias</div>
+          <div className="text-xs font-semibold text-amber-600 uppercase tracking-wider">Não precisa esperar o prazo da notificação acabar</div>
           <div className="text-lg font-bold text-[#0e2b50]">Registre no Consumidor.gov.br</div>
         </div>
       </div>
       <p className="text-sm text-slate-600 mb-4 leading-relaxed">
-        A Clara já aponta um texto pra você colar direto na reclamação — revise antes de enviar.
+        Sem resposta em 3 dias? Você já pode registrar no Consumidor.gov.br — não precisa esperar o prazo final da notificação (10 dias) acabar. A Clara já aponta um texto pra você colar direto na reclamação — revise antes de enviar.
       </p>
       <div className="rounded-[14px] bg-slate-50 border border-slate-200 p-4 mb-4">
         <div className="flex items-center justify-between mb-3 flex-wrap gap-2">

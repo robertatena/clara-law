@@ -338,6 +338,7 @@ export default function Page() {
       setTipoCaso(casoValido);
       setCasoSubStep(1);
       trackEvent("enviar_tipo_caso", { tipo: casoValido, caso: casoValido, origem: "link" });
+      trackEvent("enviar_etapa_vista", { etapa: "resposta_imediata", caso: casoValido });
       window.history.replaceState({}, "", "/enviar");
     }
     trackEvent("enviar_view", { caso: casoValido ?? undefined });
@@ -429,26 +430,19 @@ export default function Page() {
   }, [unlockedAnalysis, resultado, modo]);
 
   // Telemetria de etapa — só pro fluxo "caso" (o que o teste de anúncio usa).
-  // Um id estável por tela ("tipo", "resposta_imediata", "detalhes_N", "email",
-  // "resultado") como dependência do efeito garante um único disparo por
-  // entrada na tela, mesmo com re-renders no meio do caminho.
-  const telaCasoAtual =
-    modo !== "caso" ? null :
-    step === 1 ? (tipoCaso ? "resposta_imediata" : "tipo") :
-    step === 2 ? `detalhes_${casoSubStep}` :
-    step === 3 ? "email" :
-    step === 99 ? "resultado" :
-    null;
-
-  useEffect(() => {
-    if (!telaCasoAtual) return;
-    if (telaCasoAtual === "resultado") {
-      trackEvent("enviar_resultado_visto");
-    } else {
-      trackEvent("enviar_etapa_vista", { etapa: telaCasoAtual, caso: tipoCaso ?? undefined });
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [telaCasoAtual]);
+  // Disparo IMPERATIVO (direto no ponto da transição), não reativo a partir
+  // de um id derivado do estado: a versão anterior comparava um id ("tipo",
+  // "resposta_imediata", "detalhes_N", "email") contra o valor do render
+  // anterior numa dependência de useEffect — se duas atualizações de estado
+  // (ex.: casoSubStep e step mudando juntos, ou dois cliques rápidos antes do
+  // React re-renderizar) ficassem batched num único commit, o valor
+  // intermediário nunca era renderizado e o efeito nunca via aquele id, então
+  // a tela correspondente nunca era contada. Disparando direto em next()/
+  // back()/escolherTipoCaso(), cada transição tentada conta exatamente uma
+  // vez, não importa como o React agrupa os renders.
+  function trackEtapaVista(etapa: string, casoOverride?: TipoCaso | null) {
+    trackEvent("enviar_etapa_vista", { etapa, caso: (casoOverride ?? tipoCaso) ?? undefined });
+  }
 
   // Escolha do tipo de caso na grade — reseta a sub-tela do Step 2 (um tipo
   // novo começa do zero, mesmo se outro tipo já tinha avançado sub-telas).
@@ -456,6 +450,7 @@ export default function Page() {
     setTipoCaso(tipo);
     setCasoSubStep(1);
     trackEvent("enviar_tipo_caso", { tipo, caso: tipo, origem: "click" });
+    trackEtapaVista("resposta_imediata", tipo);
   }
 
   async function registrarLead(payload: any) {
@@ -472,8 +467,10 @@ export default function Page() {
     setModo(m);
     setStep(1);
     setError("");
-    if (m === "caso") trackEvent("enviar_inicio");
-    else if (m === "contrato") trackEvent("analise_contrato_inicio");
+    if (m === "caso") {
+      trackEvent("enviar_inicio");
+      trackEvent("enviar_etapa_vista", { etapa: "tipo" });
+    } else if (m === "contrato") trackEvent("analise_contrato_inicio");
   }
 
   function next() {
@@ -490,12 +487,25 @@ export default function Page() {
     }
     if (modo === "caso") {
       if (step === 1 && !tipoCaso) { setError("Escolha o que aconteceu com você."); return; }
+      if (step === 1 && tipoCaso) {
+        trackEtapaVista("detalhes_1");
+        setStep((s) => s + 1);
+        return;
+      }
       if (step === 2) {
         const erro = validarSubStepCaso();
         if (erro) { setError(erro); return; }
         const maxima = maxSubStepsPorTipo(tipoCaso);
-        if (casoSubStep < maxima) { setCasoSubStep((s) => s + 1); return; }
+        if (casoSubStep < maxima) {
+          const proximo = casoSubStep + 1;
+          setCasoSubStep(proximo);
+          trackEtapaVista(`detalhes_${proximo}`);
+          return;
+        }
         setCasoSubStep(1);
+        trackEtapaVista("email");
+        setStep((s) => s + 1);
+        return;
       }
     }
     setStep((s) => s + 1);
@@ -596,10 +606,33 @@ export default function Page() {
 
   function back() {
     setError("");
-    if (modo === "caso" && step === 2 && casoSubStep > 1) { setCasoSubStep((s) => s - 1); return; }
-    if (modo === "caso" && step === 1 && tipoCaso) { setTipoCaso(null); return; }
+    if (modo === "caso" && step === 2 && casoSubStep > 1) {
+      const anterior = casoSubStep - 1;
+      setCasoSubStep(anterior);
+      trackEtapaVista(`detalhes_${anterior}`);
+      return;
+    }
+    if (modo === "caso" && step === 2 && casoSubStep === 1) {
+      trackEtapaVista("resposta_imediata");
+      setStep((s) => Math.max(1, s - 1));
+      return;
+    }
+    if (modo === "caso" && step === 1 && tipoCaso) {
+      setTipoCaso(null);
+      // Não usa trackEtapaVista aqui: "?? tipoCaso" trataria null como
+      // "nenhum override" e cairia de volta pro tipo antigo (ainda não
+      // limpo nesse fechamento, por conta do setTipoCaso ser assíncrono).
+      trackEvent("enviar_etapa_vista", { etapa: "tipo" });
+      return;
+    }
     if (step === 1) { setModo(null); setStep(0); return; }
-    if (modo === "caso" && step === 3) { setCasoSubStep(maxSubStepsPorTipo(tipoCaso)); }
+    if (modo === "caso" && step === 3) {
+      const ultima = maxSubStepsPorTipo(tipoCaso);
+      setCasoSubStep(ultima);
+      trackEtapaVista(`detalhes_${ultima}`);
+      setStep((s) => Math.max(1, s - 1));
+      return;
+    }
     setStep((s) => Math.max(1, s - 1));
   }
 
@@ -822,6 +855,7 @@ export default function Page() {
           body: JSON.stringify({ token }),
         }).catch(() => {});
       }
+      trackEvent("enviar_resultado_visto", { caso: tipoCaso ?? undefined });
       setStep(99);
     } catch (err: any) {
       setError(err?.message || "Erro ao analisar o caso.");
@@ -1942,7 +1976,7 @@ export default function Page() {
             <label className="mt-4 flex items-start gap-2.5 text-sm text-slate-600 leading-relaxed cursor-pointer">
               <input type="checkbox" checked={querLembrete} onChange={(e) => setQuerLembrete(e.target.checked)}
                 className="mt-0.5 h-4 w-4 rounded border-slate-300" />
-              Quero receber um lembrete em 10 dias, caso a empresa não responda
+              Quero receber lembretes nos dias 3 e 10, caso a empresa não responda
             </label>
             <div className="mt-8 flex items-center justify-between mobile-action-row">
               <button type="button" onClick={back} className="rounded-full border border-slate-200 px-5 py-3 text-sm font-semibold text-slate-700">Voltar</button>
