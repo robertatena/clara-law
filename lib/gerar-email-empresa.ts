@@ -16,7 +16,10 @@ function removerLinks(texto: string): string {
 export function gerarEmailEmpresa(
   tipo: string,
   descricaoBruta: string,
-  cia: { nome?: string; email?: string } | undefined
+  cia: { nome?: string; email?: string } | undefined,
+  prodProblema?: string,
+  prodOnde?: string,
+  prodPrazo?: string
 ): { assunto: string; corpo: string } {
   const descricao = removerLinks(descricaoBruta);
   const tipoLabel = tipo === "voo_atrasado" ? "ATRASO DE VOO" : tipo === "voo_cancelado" ? "CANCELAMENTO DE VOO" : tipo === "bagagem" ? "EXTRAVIO / DANO DE BAGAGEM" : "PROBLEMA DE CONSUMO";
@@ -69,6 +72,260 @@ recusa expressa e será utilizado como prova nos procedimentos acima.`;
   const rodapeGenerico = (n: string) =>
     `Atenciosamente,\n\n${n || "[SEU NOME COMPLETO]"}\n\n` +
     `(Informação gerada pela plataforma educacional Clara Law — claralaw.com.br. Este e-mail é enviado pelo próprio consumidor.)`;
+
+  // "produto_defeito" não é um fundamento jurídico único — prodProblema
+  // distingue 3 situações com bases legais diferentes no CDC:
+  //   - nao_entregue / diferente_anunciado: descumprimento de oferta
+  //     (arts. 35 e 30) — não é "vício a ser reparado em 30 dias";
+  //   - defeito_entrega / parou_pouco_tempo (ou prodProblema ausente):
+  //     vício de qualidade, art. 18.
+  // Mantido como função aninhada pra reaproveitar sep/rodapeGenerico/nome
+  // sem precisar passar tudo de novo como parâmetro.
+  function corpoProdutoDefeito(): string {
+    const nomeEmpresaTitulo = cia?.nome || "[NOME DA EMPRESA — preencher com a loja/fabricante]";
+
+    if (prodProblema === "nao_entregue") {
+      return `\
+Ao Departamento de Atendimento ao Consumidor
+${nomeEmpresaTitulo}
+
+NOTIFICAÇÃO EXTRAJUDICIAL — PRODUTO NÃO ENTREGUE
+Solicitação de Cumprimento da Oferta — CDC art. 35
+
+Prezados Senhores,
+
+Venho, por meio desta NOTIFICAÇÃO EXTRAJUDICIAL, comunicar formalmente
+reclamação a respeito de produto adquirido e não entregue, conforme
+descrito abaixo:
+
+${sep}
+IDENTIFICAÇÃO DO CONSUMIDOR
+${sep}
+Nome:          [SEU NOME COMPLETO]
+CPF:           [SEU CPF]
+${sep}
+
+${sep}
+I. DOS FATOS
+${sep}
+
+${descricao}
+
+${sep}
+II. DO DIREITO
+${sep}
+
+A conduta narrada vai contra o Código de Defesa do Consumidor (Lei 8.078/1990),
+em especial:
+
+  • Art. 35 — Recusado o cumprimento da oferta, apresentação ou publicidade
+    pelo fornecedor, o consumidor poderá, alternativamente e à sua livre
+    escolha:
+      (i)   exigir o cumprimento forçado da obrigação, ou seja, a entrega do
+            produto nos termos da oferta;
+      (ii)  aceitar produto equivalente, em substituição;
+      (iii) rescindir o contrato, com direito à restituição integral da
+            quantia eventualmente paga, monetariamente atualizada, e a
+            perdas e danos;
+
+  • Art. 14 — Responsabilidade objetiva do fornecedor pela falha na prestação
+    do serviço de venda/entrega;
+
+  • Art. 6º, VI — Direito à efetiva reparação de danos patrimoniais e morais.
+
+${sep}
+III. DOS PEDIDOS
+${sep}
+
+Diante do exposto, SOLICITO resposta formal e escrita no prazo de 10 (dez)
+dias contados do recebimento desta notificação, com a entrega imediata do
+produto, nos termos da oferta; OU, não sendo possível, à minha escolha:
+
+  1. Entrega de produto equivalente; OU
+  2. Restituição integral da quantia paga, monetariamente atualizada;
+
+nos termos do art. 35 do CDC.
+
+${sep}
+ADVERTÊNCIA FINAL
+${sep}
+
+Na ausência de resposta satisfatória no prazo indicado, serão adotadas,
+imediata e cumulativamente, as seguintes medidas:
+
+  1. Reclamação formal no Procon;
+  2. Registro no Portal consumidor.gov.br;
+  3. Registro no Reclame Aqui;
+  4. Ação no Juizado Especial Cível competente, com pedido de condenação
+     por danos materiais e morais.
+
+${rodapeGenerico(nome !== "[NOME DO PASSAGEIRO]" ? nome : "")}`;
+    }
+
+    if (prodProblema === "diferente_anunciado") {
+      return `\
+Ao Departamento de Atendimento ao Consumidor
+${nomeEmpresaTitulo}
+
+NOTIFICAÇÃO EXTRAJUDICIAL — PRODUTO DIFERENTE DO ANUNCIADO
+Solicitação de Cumprimento da Oferta — CDC art. 30
+
+Prezados Senhores,
+
+Venho, por meio desta NOTIFICAÇÃO EXTRAJUDICIAL, comunicar formalmente
+reclamação a respeito de produto recebido em desacordo com o anunciado,
+conforme descrito abaixo:
+
+${sep}
+IDENTIFICAÇÃO DO CONSUMIDOR
+${sep}
+Nome:          [SEU NOME COMPLETO]
+CPF:           [SEU CPF]
+${sep}
+
+${sep}
+I. DOS FATOS
+${sep}
+
+${descricao}
+
+${sep}
+II. DO DIREITO
+${sep}
+
+A conduta narrada vai contra o Código de Defesa do Consumidor (Lei 8.078/1990),
+em especial:
+
+  • Art. 30 — Toda informação ou publicidade suficientemente precisa sobre
+    características do produto vincula o fornecedor que a fizer veicular ou
+    dela se utilizar, integrando o contrato celebrado;
+
+  • Art. 35 — Não cumprida a oferta tal como anunciada, o consumidor pode, à
+    sua escolha: exigir o cumprimento forçado nos termos do que foi
+    anunciado; aceitar produto equivalente; ou rescindir o contrato, com
+    restituição da quantia paga, monetariamente atualizada, e perdas e
+    danos;
+
+  • Art. 6º, VI — Direito à efetiva reparação de danos patrimoniais e morais.
+
+${sep}
+III. DOS PEDIDOS
+${sep}
+
+Diante do exposto, SOLICITO resposta formal e escrita no prazo de 10 (dez)
+dias contados do recebimento desta notificação, com o cumprimento da oferta
+tal como anunciada; OU, não sendo possível, à minha escolha:
+
+  1. Substituição por produto equivalente ao que foi efetivamente anunciado; OU
+  2. Restituição integral da quantia paga, monetariamente atualizada, ou
+     abatimento proporcional do preço;
+
+nos termos dos arts. 30 e 35 do CDC.
+
+${sep}
+ADVERTÊNCIA FINAL
+${sep}
+
+Na ausência de resposta satisfatória no prazo indicado, serão adotadas,
+imediata e cumulativamente, as seguintes medidas:
+
+  1. Reclamação formal no Procon;
+  2. Registro no Portal consumidor.gov.br;
+  3. Registro no Reclame Aqui;
+  4. Ação no Juizado Especial Cível competente, com pedido de condenação
+     por danos materiais e morais.
+
+${rodapeGenerico(nome !== "[NOME DO PASSAGEIRO]" ? nome : "")}`;
+    }
+
+    // Vício/defeito (defeito_entrega, parou_pouco_tempo, ou prodProblema
+    // ainda não informado) — fundamentação original, art. 18.
+    // prodPrazo granular mais fino é "menos de 30 dias" (não há opção de
+    // "menos de 7 dias" no formulário) — por isso a cláusula ainda se
+    // autocondiciona no texto ("se a compra foi feita há até 7 dias"); o
+    // gate em prodPrazo só evita mostrá-la quando já sabemos ser impossível
+    // (prazo maior que 30 dias).
+    const clausulaArrependimento = prodOnde !== "loja_fisica" && prodPrazo === "ate_30d"
+      ? `\n\n  • Art. 49 (compras online/à distância) — Se a compra foi feita há até\n    7 (sete) dias, tenho ainda direito de arrependimento, com devolução\n    imediata e integral dos valores pagos.`
+      : "";
+
+    return `\
+Ao Departamento de Atendimento ao Consumidor
+${nomeEmpresaTitulo}
+
+NOTIFICAÇÃO EXTRAJUDICIAL — PRODUTO COM VÍCIO / DEFEITO
+Solicitação de Reparação — CDC art. 18
+
+Prezados Senhores,
+
+Venho, por meio desta NOTIFICAÇÃO EXTRAJUDICIAL, comunicar formalmente
+reclamação a respeito de produto adquirido com vício/defeito, conforme
+descrito abaixo:
+
+${sep}
+IDENTIFICAÇÃO DO CONSUMIDOR
+${sep}
+Nome:          [SEU NOME COMPLETO]
+CPF:           [SEU CPF]
+${sep}
+
+${sep}
+I. DOS FATOS
+${sep}
+
+${descricao}
+
+${sep}
+II. DO DIREITO
+${sep}
+
+A conduta narrada vai contra o Código de Defesa do Consumidor (Lei 8.078/1990),
+em especial:
+
+  • Art. 18, caput — Os fornecedores de produtos de consumo duráveis ou não
+    duráveis respondem solidariamente pelos vícios de qualidade que os tornem
+    impróprios ou inadequados ao consumo a que se destinam ou lhes diminuam
+    o valor;
+
+  • Art. 18, § 1º — Não sanado o vício no prazo máximo de 30 (trinta) dias,
+    o consumidor pode exigir, à sua escolha:
+      (i)  a substituição do produto por outro da mesma espécie;
+      (ii) a restituição imediata da quantia paga, corrigida;
+      (iii) o abatimento proporcional do preço;
+
+  • Art. 26, II — Prazo decadencial de 90 (noventa) dias para reclamar de
+    vícios em produtos duráveis, contados da entrega efetiva do produto ou
+    da constatação do vício oculto.${clausulaArrependimento}
+
+${sep}
+III. DOS PEDIDOS
+${sep}
+
+Diante do exposto, SOLICITO resposta formal e escrita no prazo de 10 (dez)
+dias contados do recebimento desta notificação, com o reparo do produto,
+sem custos, dentro do prazo legal de 30 (trinta) dias (art. 18, § 1º do CDC).
+
+Caso o reparo não seja concluído dentro desse prazo de 30 (trinta) dias,
+poderei exigir, à minha escolha: substituição do produto por outro da
+mesma espécie; restituição imediata da quantia paga, monetariamente
+atualizada; ou abatimento proporcional do preço — nos termos do art. 18,
+§ 1º do CDC.
+
+${sep}
+ADVERTÊNCIA FINAL
+${sep}
+
+Na ausência de resposta satisfatória no prazo indicado, serão adotadas,
+imediata e cumulativamente, as seguintes medidas:
+
+  1. Reclamação formal no Procon;
+  2. Registro no Portal consumidor.gov.br;
+  3. Registro no Reclame Aqui;
+  4. Ação no Juizado Especial Cível competente, com pedido de condenação
+     por danos materiais e morais.
+
+${rodapeGenerico(nome !== "[NOME DO PASSAGEIRO]" ? nome : "")}`;
+  }
 
   const corpo = tipo === "voo_atrasado" ? `\
 Ao Departamento de Atendimento ao Consumidor
@@ -456,90 +713,7 @@ imediata e cumulativamente, as seguintes medidas:
 
 ${rodapeGenerico(nome !== "[NOME DO PASSAGEIRO]" ? nome : "")}`
 
-  : tipo === "produto_defeito" ? `\
-Ao Departamento de Atendimento ao Consumidor
-${cia?.nome || "[NOME DA EMPRESA — preencher com a loja/fabricante]"}
-
-NOTIFICAÇÃO EXTRAJUDICIAL — PRODUTO COM VÍCIO / DEFEITO
-Solicitação de Reparação — CDC art. 18
-
-Prezados Senhores,
-
-Venho, por meio desta NOTIFICAÇÃO EXTRAJUDICIAL, comunicar formalmente
-reclamação a respeito de produto adquirido com vício/defeito, conforme
-descrito abaixo:
-
-${sep}
-IDENTIFICAÇÃO DO CONSUMIDOR
-${sep}
-Nome:          [SEU NOME COMPLETO]
-CPF:           [SEU CPF]
-${sep}
-
-${sep}
-I. DOS FATOS
-${sep}
-
-${descricao}
-
-${sep}
-II. DO DIREITO
-${sep}
-
-A conduta narrada vai contra o Código de Defesa do Consumidor (Lei 8.078/1990),
-em especial:
-
-  • Art. 18, caput — Os fornecedores de produtos de consumo duráveis ou não
-    duráveis respondem solidariamente pelos vícios de qualidade que os tornem
-    impróprios ou inadequados ao consumo a que se destinam ou lhes diminuam
-    o valor;
-
-  • Art. 18, § 1º — Não sanado o vício no prazo máximo de 30 (trinta) dias,
-    o consumidor pode exigir, à sua escolha:
-      (i)  a substituição do produto por outro da mesma espécie;
-      (ii) a restituição imediata da quantia paga, corrigida;
-      (iii) o abatimento proporcional do preço;
-
-  • Art. 26, II — Prazo decadencial de 90 (noventa) dias para reclamar de
-    vícios em produtos duráveis, contados da entrega efetiva do produto ou
-    da constatação do vício oculto;
-
-  • Art. 49 (se aplicável a compras online/à distância) — Direito de
-    arrependimento em até 7 (sete) dias, contados do recebimento do produto.
-
-${sep}
-III. DOS PEDIDOS
-${sep}
-
-Diante do exposto, SOLICITO, no prazo IMPRORROGÁVEL de 10 (dez) dias
-contados do recebimento desta notificação:
-
-  1. Reparo do produto, sem custos, no prazo máximo legal de 30 (trinta)
-     dias; OU, alternativamente, à minha escolha:
-
-  2. Substituição do produto por outro da mesma espécie, em perfeitas
-     condições de uso; OU
-
-  3. Restituição imediata da quantia paga, monetariamente atualizada; OU
-
-  4. Abatimento proporcional do preço;
-
-  5. Resposta formal e escrita ao presente comunicado.
-
-${sep}
-ADVERTÊNCIA FINAL
-${sep}
-
-Na ausência de resposta satisfatória no prazo indicado, serão adotadas,
-imediata e cumulativamente, as seguintes medidas:
-
-  1. Reclamação formal no Procon;
-  2. Registro no Portal consumidor.gov.br;
-  3. Registro no Reclame Aqui;
-  4. Ação no Juizado Especial Cível competente, com pedido de condenação
-     por danos materiais e morais.
-
-${rodapeGenerico(nome !== "[NOME DO PASSAGEIRO]" ? nome : "")}`
+  : tipo === "produto_defeito" ? corpoProdutoDefeito()
 
   : `Prezados,\n\nVenho, por meio desta, notificar formalmente sobre o problema descrito abaixo, solicitando resolução:\n\n${descricao}\n\nNos termos do Código de Defesa do Consumidor (Lei 8.078/90, art. 14 e art. 6º, VI), solicito, no prazo de 10 (dez) dias, a devida reparação pelos danos causados.\n\nNa ausência de resposta satisfatória, procederei com registro nos órgãos competentes e, se necessário, ação no Juizado Especial Cível.\n\n${rodapeGenerico(nome !== "[NOME DO PASSAGEIRO]" ? nome : "")}`;
 

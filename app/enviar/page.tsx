@@ -92,7 +92,7 @@ const RESPOSTA_IMEDIATA: Record<TipoCaso, { titulo: string; pontos: string[]; fo
   produto_defeito: {
     titulo: "Prazos do Código de Defesa do Consumidor",
     pontos: [
-      "Você tem 30 dias (produtos não duráveis) ou 90 dias (duráveis) para reclamar do defeito, a partir de quando ele aparece.",
+      "Você tem 30 dias (produtos não duráveis) ou 90 dias (duráveis) para reclamar do defeito, contados da entrega (ou de quando o defeito aparece, se for oculto).",
       "A partir da reclamação, a loja ou o fabricante têm até 30 dias para resolver o problema.",
       "Se não resolver nesse prazo, você pode escolher entre troca do produto, devolução do dinheiro ou abatimento no preço.",
     ],
@@ -255,6 +255,14 @@ export default function Page() {
     tipoCaso === "produto_defeito" ? avisoProdValor :
     tipoCaso === "servico_nao_entregue" ? avisoServValor :
     null;
+  // "produto_defeito" cobre dois regimes jurídicos distintos (ver
+  // lib/gerar-email-empresa.ts): vício de qualidade (art. 18, com prazo de
+  // reparo de 30 dias antes de troca/devolução/abatimento) vs.
+  // descumprimento de oferta (arts. 30/35, sem o prazo de reparo). Os cards
+  // do Kit Juizado abaixo citam "prazo de 10 dias pra responder" como gatilho
+  // pro JEC — só é verdade pro regime de oferta; no vício, o JEC só cabe
+  // depois do prazo de reparo de 30 dias.
+  const prodEhVicio = tipoCaso === "produto_defeito" && prodProblema !== "nao_entregue" && prodProblema !== "diferente_anunciado";
   const [servPrazo, setServPrazo] = useState("");
   const [servComprovante, setServComprovante] = useState("");
   const [servResposta, setServResposta] = useState("");
@@ -292,7 +300,7 @@ export default function Page() {
   const [docDespesas, setDocDespesas] = useState<File | null>(null);
 
   const [emailUsuario, setEmailUsuario] = useState("");
-  const [querLembrete, setQuerLembrete] = useState(true);
+  const [querLembrete, setQuerLembrete] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [resultado, setResultado] = useState<ResultData | null>(null);
@@ -813,7 +821,7 @@ export default function Page() {
       let data: any;
       try { data = JSON.parse(raw); } catch { data = {}; }
       if (!data.plano_acao) data.plano_acao = {};
-      data.plano_acao.resumo_direitos = data.plano_acao.resumo_direitos || gerarResumoDireitos(tipoCaso!, cia);
+      data.plano_acao.resumo_direitos = data.plano_acao.resumo_direitos || gerarResumoDireitos(tipoCaso!, cia, prodProblema, prodOnde, prodPrazo);
       data.plano_acao.pedidos_cabiveis = data.plano_acao.pedidos_cabiveis || pedidosCabiveis(tipoCaso!);
 
       // O e-mail de notificação e o token pra mandar cópia são sempre gerados
@@ -830,6 +838,9 @@ export default function Page() {
             tipoCaso, descricao: descricaoCaso,
             ciaNome: ciaParaEmail?.nome, ciaEmail: ciaParaEmail?.email,
             email: emailUsuario,
+            prodProblema: tipoCaso === "produto_defeito" ? prodProblema : undefined,
+            prodOnde: tipoCaso === "produto_defeito" ? prodOnde : undefined,
+            prodPrazo: tipoCaso === "produto_defeito" ? prodPrazo : undefined,
           }),
         });
         const prepData = await prepRes.json();
@@ -839,7 +850,7 @@ export default function Page() {
         }
       } catch { /* segue com o fallback abaixo */ }
       if (!data.plano_acao.email_empresa) {
-        data.plano_acao.email_empresa = gerarEmailEmpresa(tipoCaso!, descricaoCaso, ciaParaEmail);
+        data.plano_acao.email_empresa = gerarEmailEmpresa(tipoCaso!, descricaoCaso, ciaParaEmail, prodProblema, prodOnde, prodPrazo);
       }
 
       setResultado(data);
@@ -919,7 +930,7 @@ export default function Page() {
 
     // Salva o e-mail gerado no localStorage pra /sucesso mostrar
     try {
-      const emailGerado = gerarEmailEmpresa(tipoCaso!, descricao, ciaParaEmail);
+      const emailGerado = gerarEmailEmpresa(tipoCaso!, descricao, ciaParaEmail, prodProblema, prodOnde, prodPrazo);
       const paraEmpresa =
         isVoo ? (cia && cia.id !== "outra" && cia.email ? cia.email : "consulte o site da companhia") :
         tipoCaso === "cobranca_indevida" ? "consulte o site da empresa (SAC)" :
@@ -1271,6 +1282,15 @@ export default function Page() {
             <input type="email" required value={emailUsuario} onChange={(e) => setEmailUsuario(e.target.value)}
               placeholder="voce@email.com"
               className="w-full rounded-[18px] border border-slate-300 bg-white px-4 py-4 text-lg outline-none" />
+            {emailUsuario.trim().length > 0 && !emailValido(emailUsuario) ? (
+              <p className="mt-1.5 text-xs font-semibold text-red-600">⚠ Esse e-mail não parece completo — confira se está certo.</p>
+            ) : (
+              <p className="mt-1.5 text-xs text-slate-500">Confira se está certo: é pra esse e-mail que vamos mandar sua análise.</p>
+            )}
+            <p className="mt-3 text-xs text-slate-400 leading-relaxed">
+              Ao continuar, você concorda com o uso do seu e-mail conforme nossa{" "}
+              <a href="/privacidade" target="_blank" rel="noopener noreferrer" className="underline text-slate-500 hover:text-slate-700">política de privacidade</a>.
+            </p>
             <Nav nextLabel="Revisar e analisar" onNext={next} onBack={back} />
           </Shell>
         )}
@@ -1973,11 +1993,20 @@ export default function Page() {
             <input type="email" required value={emailUsuario} onChange={(e) => setEmailUsuario(e.target.value)}
               placeholder="voce@email.com"
               className="w-full rounded-[18px] border border-slate-300 bg-white px-4 py-4 text-lg outline-none" />
+            {emailUsuario.trim().length > 0 && !emailValido(emailUsuario) ? (
+              <p className="mt-1.5 text-xs font-semibold text-red-600">⚠ Esse e-mail não parece completo — confira se está certo.</p>
+            ) : (
+              <p className="mt-1.5 text-xs text-slate-500">Confira se está certo: é pra esse e-mail que vamos mandar seu plano e sua notificação.</p>
+            )}
             <label className="mt-4 flex items-start gap-2.5 text-sm text-slate-600 leading-relaxed cursor-pointer">
               <input type="checkbox" checked={querLembrete} onChange={(e) => setQuerLembrete(e.target.checked)}
                 className="mt-0.5 h-4 w-4 rounded border-slate-300" />
               Quero receber lembretes nos dias 3 e 10, caso a empresa não responda
             </label>
+            <p className="mt-3 text-xs text-slate-400 leading-relaxed">
+              Ao continuar, você concorda com o uso do seu e-mail conforme nossa{" "}
+              <a href="/privacidade" target="_blank" rel="noopener noreferrer" className="underline text-slate-500 hover:text-slate-700">política de privacidade</a>.
+            </p>
             <div className="mt-8 flex items-center justify-between mobile-action-row">
               <button type="button" onClick={back} className="rounded-full border border-slate-200 px-5 py-3 text-sm font-semibold text-slate-700">Voltar</button>
               <button type="button" onClick={analisarCaso} disabled={loading} className="rounded-full bg-[#0e2b50] px-6 py-3 text-sm font-semibold text-white disabled:opacity-50">
@@ -2026,7 +2055,11 @@ export default function Page() {
                 e-mail não resolva. */}
             <div className="rounded-[18px] border border-[#D4AF37]/40 bg-amber-50/60 p-5">
               <p className="text-sm text-[#854F0B] leading-relaxed">
-                <strong>Se a loja não responder em 10 dias</strong>, o Kit Juizado (R$49,90) tem o modelo de petição pra você revisar antes de protocolar, e o passo a passo do JEC.
+                {prodEhVicio ? (
+                  <><strong>Se a loja não resolver o problema no prazo de reparo de 30 dias</strong>, o Kit Juizado (R$49,90) tem o modelo de petição pra você revisar antes de protocolar, e o passo a passo do JEC.</>
+                ) : (
+                  <><strong>Se a loja não responder em 10 dias</strong>, o Kit Juizado (R$49,90) tem o modelo de petição pra você revisar antes de protocolar, e o passo a passo do JEC.</>
+                )}
               </p>
               <button
                 type="button"
@@ -2214,9 +2247,17 @@ export default function Page() {
                 {avisoValorAtivo?.nivel === "acima_teto" ? (
                   <>Esse valor passa do teto do Juizado Especial (40 salários mínimos — art. 3º, I, da Lei 9.099/95). O Kit Juizado pode não ser o caminho certo aqui — considere reduzir o pedido até o teto ou buscar a Justiça Comum.</>
                 ) : avisoValorAtivo?.nivel === "advogado_obrigatorio" ? (
-                  <>Se a empresa não responder em até 10 dias, o próximo passo é o Juizado Especial. Acima de 20 salários mínimos, a lei exige advogado (art. 9º, Lei 9.099/95) — o Kit prepara a petição e mostra o fórum certo, mas considere também buscar um advogado. <strong>R$49,90 · pagamento único.</strong></>
+                  prodEhVicio ? (
+                    <>Se a loja não resolver o problema no prazo de reparo de 30 dias, o próximo passo é o Juizado Especial. Acima de 20 salários mínimos, a lei exige advogado (art. 9º, Lei 9.099/95) — o Kit tem o modelo de petição pra você revisar e mostra o fórum certo, mas considere também buscar um advogado. <strong>R$49,90 · pagamento único.</strong></>
+                  ) : (
+                    <>Se a empresa não responder em até 10 dias, o próximo passo é o Juizado Especial. Acima de 20 salários mínimos, a lei exige advogado (art. 9º, Lei 9.099/95) — o Kit tem o modelo de petição pra você revisar e mostra o fórum certo, mas considere também buscar um advogado. <strong>R$49,90 · pagamento único.</strong></>
+                  )
                 ) : (
-                  <>Se a empresa não responder em até 10 dias, o próximo passo é o Juizado Especial — gratuito e sem advogado. O Kit Juizado prepara a petição e mostra o fórum certo. <strong>R$49,90 · pagamento único.</strong></>
+                  prodEhVicio ? (
+                    <>Se a loja não resolver o problema no prazo de reparo de 30 dias, o próximo passo é o Juizado Especial — gratuito e sem advogado. O Kit Juizado tem o modelo de petição pra você revisar e mostra o fórum certo. <strong>R$49,90 · pagamento único.</strong></>
+                  ) : (
+                    <>Se a empresa não responder em até 10 dias, o próximo passo é o Juizado Especial — gratuito e sem advogado. O Kit Juizado tem o modelo de petição pra você revisar e mostra o fórum certo. <strong>R$49,90 · pagamento único.</strong></>
+                  )
                 )}
               </p>
 
@@ -2885,7 +2926,7 @@ function ResultadoContrato({
 
 // ─── FUNÇÕES AUXILIARES ────────────────────────────────────────────────────────
 
-function gerarResumoDireitos(tipo: TipoCaso, cia: typeof CIAS_AEREAS[0] | undefined): string {
+function gerarResumoDireitos(tipo: TipoCaso, cia: typeof CIAS_AEREAS[0] | undefined, prodProblema?: string, prodOnde?: string, prodPrazo?: string): string {
   const ciaNome = cia?.nome || "a companhia aérea";
   switch (tipo) {
     case "voo_atrasado":
@@ -2894,8 +2935,21 @@ function gerarResumoDireitos(tipo: TipoCaso, cia: typeof CIAS_AEREAS[0] | undefi
       return `Pela Resolução ANAC 400/2016 (art. 21 e 25), ${ciaNome} deve oferecer reacomodação, reembolso integral ou viagem em data futura — à escolha do passageiro — além de assistência material completa. Cancelamento sem aviso prévio costuma ensejar reparação por dano moral. Orientativo · depende do caso e do juiz.`;
     case "bagagem":
       return `A Resolução ANAC 400/2016 fixa prazo de 7 dias (doméstico) ou 21 dias (internacional) para localização de bagagem extraviada. Casos assim costumam resultar em indenização pelo valor dos itens perdidos ou danificados e, em muitos casos, dano moral. Orientativo · depende do caso e do juiz.`;
-    case "produto_defeito":
-      return `O CDC (art. 18) prevê que, em caso de vício ou defeito de produto, a loja/fabricante deve reparar em até 30 dias. Não sanado o vício no prazo, casos assim costumam resultar em substituição, devolução ou abatimento do preço, à escolha do consumidor. Compras online têm ainda direito de arrependimento em 7 dias (art. 49). Orientativo · depende do caso e do juiz.`;
+    case "produto_defeito": {
+      // Mesma distinção de lib/gerar-email-empresa.ts: nao_entregue/
+      // diferente_anunciado são descumprimento de oferta (arts. 30/35), não
+      // vício a ser reparado em 30 dias (art. 18) — citar o fundamento certo.
+      if (prodProblema === "nao_entregue") {
+        return `O CDC (art. 35) prevê que, se o produto não foi entregue conforme a oferta, você pode exigir o cumprimento forçado (entrega do produto), aceitar produto equivalente, ou cancelar com devolução integral do valor pago. Orientativo · depende do caso e do juiz.`;
+      }
+      if (prodProblema === "diferente_anunciado") {
+        return `O CDC (arts. 30 e 35) prevê que a oferta/publicidade vincula o fornecedor: se o produto chegou diferente do anunciado, você pode exigir o cumprimento da oferta, aceitar produto equivalente, ou cancelar com devolução integral ou abatimento proporcional do preço. Orientativo · depende do caso e do juiz.`;
+      }
+      const arrependimento = prodOnde !== "loja_fisica" && prodPrazo === "ate_30d"
+        ? " Se a compra foi feita há até 7 dias, você tem ainda direito de arrependimento (art. 49)."
+        : "";
+      return `O CDC (art. 18) prevê que, em caso de vício ou defeito de produto, a loja/fabricante tem até 30 dias para reparar, a partir da sua reclamação. Não sanado o vício nesse prazo, você pode escolher entre substituição, devolução do valor ou abatimento do preço.${arrependimento} Orientativo · depende do caso e do juiz.`;
+    }
     case "cobranca_indevida":
       return `Cobrança de valor que o consumidor não deve vai contra o CDC (art. 42). Casos assim costumam resultar em devolução em dobro do valor cobrado. Se houve negativação indevida no Serasa/SPC, a Súmula 385 do STJ e a jurisprudência dominante costumam reconhecer reparação por dano moral. Orientativo · depende do caso e do juiz.`;
     case "servico_nao_entregue":

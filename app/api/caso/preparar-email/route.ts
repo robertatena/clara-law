@@ -15,6 +15,11 @@ const TIPOS_VALIDOS = [
   "produto_defeito", "cobranca_indevida", "servico_nao_entregue", "outro",
 ];
 
+// Só relevantes para tipoCaso === "produto_defeito" — ver lib/gerar-email-empresa.ts.
+const PROD_PROBLEMA_VALIDOS = ["defeito_entrega", "parou_pouco_tempo", "diferente_anunciado", "nao_entregue"];
+const PROD_ONDE_VALIDOS = ["loja_fisica", "site_app", "marketplace"];
+const PROD_PRAZO_VALIDOS = ["ate_30d", "30_90d", "90d_6m", "mais_6m"];
+
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export async function POST(req: Request) {
@@ -29,6 +34,9 @@ export async function POST(req: Request) {
   const ciaNome = body.ciaNome !== undefined && body.ciaNome !== null ? String(body.ciaNome) : "";
   const ciaEmail = body.ciaEmail !== undefined && body.ciaEmail !== null ? String(body.ciaEmail) : "";
   const email = String(body.email || "").trim().toLowerCase();
+  const prodProblemaRaw = body.prodProblema !== undefined && body.prodProblema !== null ? String(body.prodProblema) : "";
+  const prodOndeRaw = body.prodOnde !== undefined && body.prodOnde !== null ? String(body.prodOnde) : "";
+  const prodPrazoRaw = body.prodPrazo !== undefined && body.prodPrazo !== null ? String(body.prodPrazo) : "";
 
   // (b) validação e limite de tamanho de cada campo — rejeita com 400 em
   // vez de truncar silenciosamente (truncar esconde o problema do chamador
@@ -50,11 +58,20 @@ export async function POST(req: Request) {
   if (!email || email.length > 254 || !EMAIL_REGEX.test(email)) {
     return NextResponse.json({ error: "email_invalido" }, { status: 400 });
   }
+  if (prodProblemaRaw && !PROD_PROBLEMA_VALIDOS.includes(prodProblemaRaw)) {
+    return NextResponse.json({ error: "prodProblema_invalido" }, { status: 400 });
+  }
+  if (prodOndeRaw && !PROD_ONDE_VALIDOS.includes(prodOndeRaw)) {
+    return NextResponse.json({ error: "prodOnde_invalido" }, { status: 400 });
+  }
+  if (prodPrazoRaw && !PROD_PRAZO_VALIDOS.includes(prodPrazoRaw)) {
+    return NextResponse.json({ error: "prodPrazo_invalido" }, { status: 400 });
+  }
 
   const { assunto, corpo } = gerarEmailEmpresa(tipoCaso, descricao, {
     nome: ciaNome || undefined,
     email: ciaEmail || undefined,
-  });
+  }, prodProblemaRaw || undefined, prodOndeRaw || undefined, prodPrazoRaw || undefined);
 
   let token: string;
   try {
