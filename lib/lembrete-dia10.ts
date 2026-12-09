@@ -29,14 +29,14 @@ function montarHtml(tipoCaso: string | null, leadId: string): string {
 
     <div style="background:#fff;border-radius:12px;padding:28px 24px;border:1px solid #E0DDD6;">
       <p style="color:#374151;font-size:15px;line-height:1.7;margin:0 0 20px;">
-        Há 10 dias você notificou a empresa através da Clara Law. Se ela não respondeu,
-        o próximo passo é o Juizado Especial — o Kit Juizado prepara a petição
-        e te mostra o fórum certo pra protocolar.
+        ${tipoCaso === "produto_defeito"
+          ? `Há 10 dias você notificou a loja através da Clara Law. Se o problema ainda não foi resolvido dentro do prazo de reparo de 30 dias, o próximo passo é registrar uma reclamação no Procon ou no Reclame Aqui. O Juizado Especial só entra depois que esse prazo de 30 dias passar sem solução — o Kit Juizado tem o modelo de petição pra você revisar e te mostra o fórum certo pra protocolar quando chegar a hora.`
+          : `Há 10 dias você notificou a empresa através da Clara Law. Se ela não respondeu, o próximo passo é o Juizado Especial — o Kit Juizado tem o modelo de petição pra você revisar e te mostra o fórum certo pra protocolar.`}
       </p>
 
       <div style="text-align:center;margin:24px 0;">
         <a href="${linkRetomar}" style="display:inline-block;background:#D4AF37;color:#1a2340;font-weight:800;font-size:15px;padding:14px 28px;border-radius:40px;text-decoration:none;">
-          Hora do Juizado →
+          Ver o próximo passo →
         </a>
       </div>
 
