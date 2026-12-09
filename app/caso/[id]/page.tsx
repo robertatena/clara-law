@@ -94,7 +94,7 @@ function CasoPageConteudo() {
         <div className="max-w-md text-center">
           <h1 className="text-xl font-bold text-[#0e2b50] mb-2">Não foi possível abrir seu caso</h1>
           <p className="text-sm text-slate-600">{mensagem}</p>
-          <p className="text-xs text-slate-400 mt-3">Dúvidas? Escreva pra contato@claralaw.com.br.</p>
+          <p className="text-xs text-slate-400 mt-3">Dúvidas? Escreva pra claralaw.aviso@gmail.com.</p>
         </div>
       </main>
     );

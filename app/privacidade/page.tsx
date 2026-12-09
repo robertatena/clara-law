@@ -43,7 +43,7 @@ const secoes: Secao[] = [
     titulo: "4. Seus direitos (LGPD)",
     itens: [
       "Acessar, corrigir ou excluir seus dados a qualquer momento.",
-      "Solicitar por: contato@claralaw.com.br",
+      "Solicitar por: claralaw.aviso@gmail.com",
     ],
   },
   {
@@ -63,7 +63,7 @@ const secoes: Secao[] = [
   {
     titulo: "7. Contato",
     paragrafos: [
-      "Dúvidas ou solicitações sobre seus dados: contato@claralaw.com.br",
+      "Dúvidas ou solicitações sobre seus dados: claralaw.aviso@gmail.com",
     ],
   },
 ];
@@ -148,8 +148,8 @@ export default function PrivacidadePage() {
 
           <p style={{ fontSize: 13, color: "#9ca3af", textAlign: "center", lineHeight: 1.7, marginTop: 8 }}>
             Dúvidas?{" "}
-            <a href="mailto:contato@claralaw.com.br" style={{ color: "#185FA5", textDecoration: "none", fontWeight: 500 }}>
-              contato@claralaw.com.br
+            <a href="mailto:claralaw.aviso@gmail.com" style={{ color: "#185FA5", textDecoration: "none", fontWeight: 500 }}>
+              claralaw.aviso@gmail.com
             </a>
           </p>
         </div>
