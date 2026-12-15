@@ -12,6 +12,7 @@ import OrientacaoOrgaos from "@/components/OrientacaoOrgaos";
 import ConsumidorGovBlock from "@/app/components/ConsumidorGovBlock";
 import { trackEvent } from "@/lib/analytics/track";
 import { lerUtm } from "@/lib/analytics/utm";
+import { KIT_ENABLED } from "@/lib/feature-flags";
 import { useEffect, useRef, useState } from "react";
 
 // ─── HELPERS ──────────────────────────────────────────────────────────────────
@@ -2058,19 +2059,25 @@ export default function Page() {
                 e-mail não resolva. */}
             <div className="rounded-[18px] border border-[#D4AF37]/40 bg-amber-50/60 p-5">
               <p className="text-sm text-[#854F0B] leading-relaxed">
-                {prodEhVicio ? (
-                  <><strong>Se a loja não resolver o problema no prazo de reparo de 30 dias</strong>, o Kit Juizado (R$49,90) tem o modelo de petição pra você revisar antes de protocolar, e o passo a passo do JEC.</>
+                {KIT_ENABLED ? (
+                  prodEhVicio ? (
+                    <><strong>Se a loja não resolver o problema no prazo de reparo de 30 dias</strong>, o Kit Juizado (R$49,90) tem o modelo de petição pra você revisar antes de protocolar, e o passo a passo do JEC.</>
+                  ) : (
+                    <><strong>Se a loja não responder em 10 dias</strong>, o Kit Juizado (R$49,90) tem o modelo de petição pra você revisar antes de protocolar, e o passo a passo do JEC.</>
+                  )
                 ) : (
-                  <><strong>Se a loja não responder em 10 dias</strong>, o Kit Juizado (R$49,90) tem o modelo de petição pra você revisar antes de protocolar, e o passo a passo do JEC.</>
+                  <><strong>Se a loja não resolver</strong>, os próximos passos abaixo são grátis: registrar no Consumidor.gov.br e, se precisar, no Procon ou Reclame Aqui.</>
                 )}
               </p>
-              <button
-                type="button"
-                onClick={() => { setMostrarContrato(true); trackEvent("kit_cta_clicado", { produto: "pacote", metodo: metodoPagamento, posicao: "topo" }); }}
-                className="mt-3 rounded-full border border-[#D4AF37] text-[#854F0B] bg-white text-sm font-semibold px-4 py-2"
-              >
-                Ver o Kit Juizado →
-              </button>
+              {KIT_ENABLED && (
+                <button
+                  type="button"
+                  onClick={() => { setMostrarContrato(true); trackEvent("kit_cta_clicado", { produto: "pacote", metodo: metodoPagamento, posicao: "topo" }); }}
+                  className="mt-3 rounded-full border border-[#D4AF37] text-[#854F0B] bg-white text-sm font-semibold px-4 py-2"
+                >
+                  Ver o Kit Juizado →
+                </button>
+              )}
             </div>
 
             <>
@@ -2248,18 +2255,18 @@ export default function Page() {
               </div>
               <p className="text-sm text-slate-600 mb-4 leading-relaxed">
                 {avisoValorAtivo?.nivel === "acima_teto" ? (
-                  <>Esse valor passa do teto do Juizado Especial (40 salários mínimos — art. 3º, I, da Lei 9.099/95). O Kit Juizado pode não ser o caminho certo aqui — considere reduzir o pedido até o teto ou buscar a Justiça Comum.</>
+                  <>Esse valor passa do teto do Juizado Especial (40 salários mínimos — art. 3º, I, da Lei 9.099/95). Considere reduzir o pedido até o teto ou buscar a Justiça Comum.</>
                 ) : avisoValorAtivo?.nivel === "advogado_obrigatorio" ? (
                   prodEhVicio ? (
-                    <>Se a loja não resolver o problema no prazo de reparo de 30 dias, o próximo passo é o Juizado Especial. Acima de 20 salários mínimos, a lei exige advogado (art. 9º, Lei 9.099/95) — o Kit tem o modelo de petição pra você revisar e mostra o fórum certo, mas considere também buscar um advogado. <strong>R$49,90 · pagamento único.</strong></>
+                    <>Se a loja não resolver o problema no prazo de reparo de 30 dias, o próximo passo é o Juizado Especial. Acima de 20 salários mínimos, a lei exige advogado (art. 9º, Lei 9.099/95).{KIT_ENABLED ? <> O Kit tem o modelo de petição pra você revisar e mostra o fórum certo, mas considere também buscar um advogado. <strong>R$49,90 · pagamento único.</strong></> : null}</>
                   ) : (
-                    <>Se a empresa não responder em até 10 dias, o próximo passo é o Juizado Especial. Acima de 20 salários mínimos, a lei exige advogado (art. 9º, Lei 9.099/95) — o Kit tem o modelo de petição pra você revisar e mostra o fórum certo, mas considere também buscar um advogado. <strong>R$49,90 · pagamento único.</strong></>
+                    <>Se a empresa não responder em até 10 dias, o próximo passo é o Juizado Especial. Acima de 20 salários mínimos, a lei exige advogado (art. 9º, Lei 9.099/95).{KIT_ENABLED ? <> O Kit tem o modelo de petição pra você revisar e mostra o fórum certo, mas considere também buscar um advogado. <strong>R$49,90 · pagamento único.</strong></> : null}</>
                   )
                 ) : (
                   prodEhVicio ? (
-                    <>Se a loja não resolver o problema no prazo de reparo de 30 dias, o próximo passo é o Juizado Especial — gratuito e sem advogado. O Kit Juizado tem o modelo de petição pra você revisar e mostra o fórum certo. <strong>R$49,90 · pagamento único.</strong></>
+                    <>Se a loja não resolver o problema no prazo de reparo de 30 dias, o próximo passo é o Juizado Especial — gratuito e sem advogado.{KIT_ENABLED ? <> O Kit Juizado tem o modelo de petição pra você revisar e mostra o fórum certo. <strong>R$49,90 · pagamento único.</strong></> : <> O próprio cartório do JEC ajuda a formalizar a reclamação no balcão.</>}</>
                   ) : (
-                    <>Se a empresa não responder em até 10 dias, o próximo passo é o Juizado Especial — gratuito e sem advogado. O Kit Juizado tem o modelo de petição pra você revisar e mostra o fórum certo. <strong>R$49,90 · pagamento único.</strong></>
+                    <>Se a empresa não responder em até 10 dias, o próximo passo é o Juizado Especial — gratuito e sem advogado.{KIT_ENABLED ? <> O Kit Juizado tem o modelo de petição pra você revisar e mostra o fórum certo. <strong>R$49,90 · pagamento único.</strong></> : <> O próprio cartório do JEC ajuda a formalizar a reclamação no balcão.</>}</>
                   )
                 )}
               </p>
@@ -2312,59 +2319,63 @@ export default function Page() {
                   </div>
                 ))}
               </div>
-              {/* Tabs Cartão / Pix */}
-              <div className="flex gap-2 mb-3" role="tablist">
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={metodoPagamento === "cartao"}
-                  onClick={() => setMetodoPagamento("cartao")}
-                  className={`flex-1 rounded-full py-2 text-sm font-semibold transition-all ${
-                    metodoPagamento === "cartao"
-                      ? "bg-[#0e2b50]/10 text-[#0e2b50] border border-[#0e2b50]/40"
-                      : "bg-transparent text-slate-500 border border-slate-200 hover:border-slate-300"
-                  }`}
-                >
-                  💳 Cartão
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={metodoPagamento === "pix"}
-                  onClick={() => setMetodoPagamento("pix")}
-                  className={`flex-1 rounded-full py-2 text-sm font-semibold transition-all ${
-                    metodoPagamento === "pix"
-                      ? "bg-[#0e2b50]/10 text-[#0e2b50] border border-[#0e2b50]/40"
-                      : "bg-transparent text-slate-500 border border-slate-200 hover:border-slate-300"
-                  }`}
-                >
-                  ⚡ Pix
-                </button>
-              </div>
-
-              {PIX_TEMPORARIAMENTE_INDISPONIVEL && metodoPagamento === "pix" ? (
+              {KIT_ENABLED && (
                 <>
-                  <div className="rounded-[14px] bg-[#FFF9ED] border border-[#fcd34d] p-4 text-center">
-                    <div className="text-sm font-bold text-[#92400e] mb-1">⚠ Pix temporariamente indisponível</div>
-                    <div className="text-xs text-[#92400e] leading-relaxed">
-                      Estamos ajustando com o provedor. Enquanto isso, use <strong>Cartão de crédito</strong> na aba ao lado — funcionando normalmente.
-                    </div>
+                  {/* Tabs Cartão / Pix */}
+                  <div className="flex gap-2 mb-3" role="tablist">
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={metodoPagamento === "cartao"}
+                      onClick={() => setMetodoPagamento("cartao")}
+                      className={`flex-1 rounded-full py-2 text-sm font-semibold transition-all ${
+                        metodoPagamento === "cartao"
+                          ? "bg-[#0e2b50]/10 text-[#0e2b50] border border-[#0e2b50]/40"
+                          : "bg-transparent text-slate-500 border border-slate-200 hover:border-slate-300"
+                      }`}
+                    >
+                      💳 Cartão
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={metodoPagamento === "pix"}
+                      onClick={() => setMetodoPagamento("pix")}
+                      className={`flex-1 rounded-full py-2 text-sm font-semibold transition-all ${
+                        metodoPagamento === "pix"
+                          ? "bg-[#0e2b50]/10 text-[#0e2b50] border border-[#0e2b50]/40"
+                          : "bg-transparent text-slate-500 border border-slate-200 hover:border-slate-300"
+                      }`}
+                    >
+                      ⚡ Pix
+                    </button>
                   </div>
-                  <p className="text-xs text-slate-400 mt-2 text-center">R$49,90 · pagamento único</p>
-                </>
-              ) : (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => { setMostrarContrato(true); trackEvent("kit_cta_clicado", { produto: "pacote", metodo: metodoPagamento, posicao: "rodape" }); }}
-                    className="w-full rounded-full bg-[#D4AF37] text-[#0e2b50] font-black text-base py-4">
-                    Quero meu Kit Juizado — R$49,90 →
-                  </button>
-                  <p className="text-xs text-slate-400 mt-2 text-center">
-                    R$49,90 · pagamento único
-                    {metodoPagamento === "pix" && <span> · confirmação em segundos</span>}
-                  </p>
-                  <DisclaimerBox variant="compra" style={{ marginTop: 10 }} />
+
+                  {PIX_TEMPORARIAMENTE_INDISPONIVEL && metodoPagamento === "pix" ? (
+                    <>
+                      <div className="rounded-[14px] bg-[#FFF9ED] border border-[#fcd34d] p-4 text-center">
+                        <div className="text-sm font-bold text-[#92400e] mb-1">⚠ Pix temporariamente indisponível</div>
+                        <div className="text-xs text-[#92400e] leading-relaxed">
+                          Estamos ajustando com o provedor. Enquanto isso, use <strong>Cartão de crédito</strong> na aba ao lado — funcionando normalmente.
+                        </div>
+                      </div>
+                      <p className="text-xs text-slate-400 mt-2 text-center">R$49,90 · pagamento único</p>
+                    </>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => { setMostrarContrato(true); trackEvent("kit_cta_clicado", { produto: "pacote", metodo: metodoPagamento, posicao: "rodape" }); }}
+                        className="w-full rounded-full bg-[#D4AF37] text-[#0e2b50] font-black text-base py-4">
+                        Quero meu Kit Juizado — R$49,90 →
+                      </button>
+                      <p className="text-xs text-slate-400 mt-2 text-center">
+                        R$49,90 · pagamento único
+                        {metodoPagamento === "pix" && <span> · confirmação em segundos</span>}
+                      </p>
+                      <DisclaimerBox variant="compra" style={{ marginTop: 10 }} />
+                    </>
+                  )}
                 </>
               )}
             </div>

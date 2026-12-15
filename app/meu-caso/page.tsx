@@ -9,6 +9,7 @@ import { supabaseAdmin } from "@/lib/supabase-server";
 import { verifyLeadStatusToken } from "@/lib/lead-status-token";
 import ConsumidorGovBlock from "@/app/components/ConsumidorGovBlock";
 import KitCtaButton from "./KitCtaButton";
+import { KIT_ENABLED } from "@/lib/feature-flags";
 
 const TITULO_POR_TIPO: Record<string, string> = {
   voo_atrasado: "Meu voo atrasou",
@@ -58,10 +59,18 @@ export default async function MeuCasoPage({ searchParams }: { searchParams: Prom
 
         <div className="rounded-[24px] border-2 border-[#D4AF37] bg-white p-6">
           <div className="text-lg font-bold text-[#0e2b50] mb-2">Se o consumidor.gov.br também não resolver</div>
-          <p className="text-sm text-slate-600 mb-4 leading-relaxed">
-            O próximo passo é o Juizado Especial. O Kit Juizado tem o modelo de petição pra você revisar antes de protocolar, e o passo a passo do JEC. <strong>R$49,90 · pagamento único.</strong>
-          </p>
-          <KitCtaButton token={token || ""} />
+          {KIT_ENABLED ? (
+            <>
+              <p className="text-sm text-slate-600 mb-4 leading-relaxed">
+                O próximo passo é o Juizado Especial. O Kit Juizado tem o modelo de petição pra você revisar antes de protocolar, e o passo a passo do JEC. <strong>R$49,90 · pagamento único.</strong>
+              </p>
+              <KitCtaButton token={token || ""} />
+            </>
+          ) : (
+            <p className="text-sm text-slate-600 leading-relaxed">
+              O próximo passo grátis é registrar no Procon ou no Reclame Aqui. O Juizado Especial é gratuito e dispensa advogado até 20 salários mínimos — o próprio cartório do JEC ajuda a formalizar a reclamação no balcão.
+            </p>
+          )}
         </div>
       </div>
     </main>

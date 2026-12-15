@@ -12,6 +12,7 @@
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase-server";
 import { verifyLeadStatusToken } from "@/lib/lead-status-token";
+import { KIT_ENABLED } from "@/lib/feature-flags";
 
 export const runtime = "nodejs";
 
@@ -22,6 +23,13 @@ export async function GET(req: Request) {
   const token = url.searchParams.get("token") || "";
   const origemRaw = url.searchParams.get("origem") || "";
   const origem: Origem = origemRaw === "meu_caso" ? "meu_caso" : "email_d10";
+
+  // Decisão jurídica de 2026-12-09: o Kit Juizado não pode ser vendido até
+  // definirmos o modelo (risco OAB/TRF-2). Links antigos (e-mail/bookmark)
+  // caem em /meu-caso, que já mostra só os passos grátis com o Kit desligado.
+  if (!KIT_ENABLED) {
+    return NextResponse.redirect(`${url.origin}/meu-caso?token=${encodeURIComponent(token)}`, 302);
+  }
 
   let payload: ReturnType<typeof verifyLeadStatusToken>;
   try {

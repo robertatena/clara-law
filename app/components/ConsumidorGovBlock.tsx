@@ -10,6 +10,7 @@
 import { useState } from "react";
 import { trackEvent } from "@/lib/analytics/track";
 import { gerarTextoConsumidorGov } from "@/lib/gerar-texto-consumidor-gov";
+import { KIT_ENABLED } from "@/lib/feature-flags";
 
 const PASSOS = [
   "Acesse consumidor.gov.br e cadastre-se (ou entre, se já tiver conta)",
@@ -70,7 +71,7 @@ export default function ConsumidorGovBlock({ tipoCaso, descricaoCaso }: { tipoCa
         Abrir consumidor.gov.br →
       </a>
       <p className="text-xs text-slate-400 mt-3 leading-relaxed">
-        Nem toda empresa está cadastrada na plataforma. Se não encontrar a empresa, o próximo passo é o Procon ou o Kit Juizado.
+        Nem toda empresa está cadastrada na plataforma. Se não encontrar a empresa, o próximo passo é o Procon{KIT_ENABLED ? " ou o Kit Juizado" : " ou o Reclame Aqui"}.
       </p>
     </div>
   );
