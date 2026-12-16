@@ -132,7 +132,7 @@ export function montarHtml(produto: Produto, magicLinkUrl?: string, tipoCaso?: s
 
       <p style="color:#6b7280;font-size:14px;line-height:1.7;margin:20px 0 0;">
         Dúvidas? Responda este e-mail ou escreva para
-        <a href="mailto:contato@claralaw.com.br" style="color:#185FA5;text-decoration:none;">contato@claralaw.com.br</a>.
+        <a href="mailto:claralaw.aviso@gmail.com" style="color:#185FA5;text-decoration:none;">claralaw.aviso@gmail.com</a>.
       </p>
 
       <hr style="border:none;border-top:1px solid #E0DDD6;margin:24px 0 16px;" />

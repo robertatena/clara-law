@@ -73,6 +73,7 @@ export async function salvarLead(dados: {
   origem: "caso" | "contrato" | "jec";
   tipo_caso?: string;
   querLembrete?: boolean;
+  descricaoCaso?: string;
   utm?: { utm_source?: string; utm_medium?: string; utm_campaign?: string };
 }): Promise<void> {
   if (!dados.email) return;

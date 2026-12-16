@@ -9,6 +9,7 @@
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase-server";
 import { enviarLembreteDia10 } from "@/lib/lembrete-dia10";
+import { captureServerEvent } from "@/lib/analytics/capture-server";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -32,8 +33,9 @@ export async function GET(req: Request) {
     .from("leads")
     .select("id, email, tipo_caso")
     .eq("quer_lembrete", true)
-    .is("lembrete_enviado_em", null)
+    .is("dia10_enviado_em", null)
     .is("descadastrado_em", null)
+    .or("status.is.null,status.eq.nao_resolvido")
     .lte("created_at", cortes)
     .not("email", "is", null);
 
@@ -71,11 +73,12 @@ export async function GET(req: Request) {
       await enviarLembreteDia10(lead.email, lead.tipo_caso, lead.id);
       const { error: updateError } = await supabaseAdmin
         .from("leads")
-        .update({ lembrete_enviado_em: new Date().toISOString() })
+        .update({ dia10_enviado_em: new Date().toISOString() })
         .eq("id", lead.id);
       if (updateError) {
         console.error("cron_lembrete_marcar_enviado_falhou", { leadId: lead.id, code: updateError.code, message: updateError.message });
       }
+      await captureServerEvent(lead.id, "lembrete_enviado", { dia: 10 });
       enviados += 1;
     } catch (err) {
       console.error("cron_lembrete_envio_falhou", { leadId: lead.id, error: err instanceof Error ? err.message : String(err) });

@@ -3,6 +3,7 @@
 // renderizar in-page — sem redirect externo.
 
 import { NextResponse } from "next/server";
+import { KIT_ENABLED } from "@/lib/feature-flags";
 
 export const runtime = "nodejs";
 
@@ -64,6 +65,13 @@ export async function POST(req: Request) {
     }
     if (produto !== "analise" && produto !== "pacote") {
       return NextResponse.json({ error: "produto_invalido" }, { status: 400 });
+    }
+
+    // Decisão jurídica de 2026-12-09: o Kit Juizado não pode ser vendido até
+    // definirmos o modelo (risco OAB/TRF-2). Guarda de servidor além das CTAs
+    // escondidas no client — recusa mesmo que alguém chame a API direto.
+    if (produto === "pacote" && !KIT_ENABLED) {
+      return NextResponse.json({ error: "kit_indisponivel" }, { status: 403 });
     }
 
     const cfg = PRODUTOS[produto];

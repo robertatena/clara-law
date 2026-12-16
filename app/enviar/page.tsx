@@ -9,8 +9,10 @@ import { maskBRL, parseBRL } from "@/lib/format-brl";
 import { avaliarValorCausa, faixaSalarioMinimo } from "@/lib/jec-limites";
 import { DisclaimerBox } from "@/app/components/DisclaimerBox";
 import OrientacaoOrgaos from "@/components/OrientacaoOrgaos";
+import ConsumidorGovBlock from "@/app/components/ConsumidorGovBlock";
 import { trackEvent } from "@/lib/analytics/track";
 import { lerUtm } from "@/lib/analytics/utm";
+import { KIT_ENABLED } from "@/lib/feature-flags";
 import { useEffect, useRef, useState } from "react";
 
 // ─── HELPERS ──────────────────────────────────────────────────────────────────
@@ -84,6 +86,68 @@ const SITUACOES_CASO: { id: TipoCaso; icon: string; titulo: string; desc: string
   { id: "servico_nao_entregue", icon: "🔧", titulo: "Paguei por um serviço que não foi entregue", desc: "Empresa não entregou o serviço contratado e não quer devolver" },
 ];
 
+// Resposta imediata — aparece assim que o tipo de caso é escolhido (grade ou
+// atalho ?caso=), antes de pedir qualquer detalhe. Mesmo registro jurídico
+// do restante do arquivo: a Clara aponta/orienta, nunca promete resultado.
+const RESPOSTA_IMEDIATA: Record<TipoCaso, { titulo: string; pontos: string[]; fonte: string }> = {
+  produto_defeito: {
+    titulo: "Prazos do Código de Defesa do Consumidor",
+    pontos: [
+      "Você tem 30 dias (produtos não duráveis) ou 90 dias (duráveis) para reclamar do defeito, contados da entrega (ou de quando o defeito aparece, se for oculto).",
+      "A partir da reclamação, a loja ou o fabricante têm até 30 dias para resolver o problema.",
+      "Se não resolver nesse prazo, você pode escolher entre troca do produto, devolução do dinheiro ou abatimento no preço.",
+    ],
+    fonte: "CDC, art. 18 e 26.",
+  },
+  voo_atrasado: {
+    titulo: "Seus direitos no atraso de voo",
+    pontos: [
+      "A companhia deve prestar assistência material: comunicação a partir de 1h de atraso, alimentação a partir de 2h e hospedagem/transporte a partir de 4h.",
+      "Despesas extras comprovadas (hotel, transporte, refeição) costumam ser reembolsáveis.",
+    ],
+    fonte: "Resolução ANAC 400/2016.",
+  },
+  voo_cancelado: {
+    titulo: "Seus direitos no cancelamento de voo",
+    pontos: [
+      "Você pode escolher entre reacomodação, reembolso integral ou viagem em data futura.",
+      "A companhia também deve prestar assistência material completa até a solução.",
+    ],
+    fonte: "Resolução ANAC 400/2016, art. 21 e 25.",
+  },
+  bagagem: {
+    titulo: "Seus direitos com bagagem extraviada ou danificada",
+    pontos: [
+      "A companhia tem até 7 dias (voo doméstico) ou 21 dias (internacional) para localizar bagagem extraviada.",
+      "Itens danificados, furtados ou faltantes costumam dar direito a indenização pelo valor comprovado.",
+    ],
+    fonte: "Resolução ANAC 400/2016; Convenção de Montreal.",
+  },
+  cobranca_indevida: {
+    titulo: "Seus direitos na cobrança indevida",
+    pontos: [
+      "Cobrança de algo que você não deve costuma dar direito à devolução em dobro do valor cobrado.",
+      "Negativação no Serasa/SPC sem motivo costuma gerar direito a indenização por dano moral.",
+    ],
+    fonte: "CDC, art. 42; Súmula 385 do STJ.",
+  },
+  servico_nao_entregue: {
+    titulo: "Seus direitos no serviço não entregue",
+    pontos: [
+      "Você pode exigir o cumprimento do serviço contratado, aceitar um serviço equivalente, ou cancelar com devolução integral do valor pago.",
+      "Se já tentou resolver direto com a empresa sem sucesso, uma notificação formal costuma ser o próximo passo.",
+    ],
+    fonte: "CDC, art. 35.",
+  },
+  outro: {
+    titulo: "Seus direitos como consumidor",
+    pontos: [
+      "O Código de Defesa do Consumidor protege você em diversas situações — a Clara te ajuda a identificar o caminho certo pro seu caso.",
+    ],
+    fonte: "CDC.",
+  },
+};
+
 const CIAS_AEREAS = [
   {
     id: "latam", nome: "LATAM Airlines",
@@ -131,6 +195,10 @@ export default function Page() {
   const resultadoContainerRef = useRef<HTMLDivElement | null>(null);
 
   const [tipoCaso, setTipoCaso] = useState<TipoCaso | null>(null);
+  // Sub-tela dentro do Step 2 (enviar-v2: telas curtas de 2-3 campos em vez de
+  // um formulário único por tipo). Reseta pra 1 sempre que um tipo novo é
+  // escolhido (grade ou atalho de URL) — ver escolherTipoCaso().
+  const [casoSubStep, setCasoSubStep] = useState(1);
   const descricaoCasoRef = useRef<HTMLTextAreaElement | null>(null);
   const [ciaAerea, setCiaAerea] = useState("");
 
@@ -188,6 +256,14 @@ export default function Page() {
     tipoCaso === "produto_defeito" ? avisoProdValor :
     tipoCaso === "servico_nao_entregue" ? avisoServValor :
     null;
+  // "produto_defeito" cobre dois regimes jurídicos distintos (ver
+  // lib/gerar-email-empresa.ts): vício de qualidade (art. 18, com prazo de
+  // reparo de 30 dias antes de troca/devolução/abatimento) vs.
+  // descumprimento de oferta (arts. 30/35, sem o prazo de reparo). Os cards
+  // do Kit Juizado abaixo citam "prazo de 10 dias pra responder" como gatilho
+  // pro JEC — só é verdade pro regime de oferta; no vício, o JEC só cabe
+  // depois do prazo de reparo de 30 dias.
+  const prodEhVicio = tipoCaso === "produto_defeito" && prodProblema !== "nao_entregue" && prodProblema !== "diferente_anunciado";
   const [servPrazo, setServPrazo] = useState("");
   const [servComprovante, setServComprovante] = useState("");
   const [servResposta, setServResposta] = useState("");
@@ -229,6 +305,7 @@ export default function Page() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [resultado, setResultado] = useState<ResultData | null>(null);
+  const [descricaoCasoFinal, setDescricaoCasoFinal] = useState("");
   const [unlockedAnalysis, setUnlockedAnalysis] = useState(false);
   // Reanálise grátis: quando /enviar recebe ?reanalise=<caso_id> e o user
   // autenticado é dono do caso original de análise, `reanaliseDe` guarda o id
@@ -241,6 +318,40 @@ export default function Page() {
   const totalStepsContrato = 5;
   const totalStepsCaso = 3;
   const totalSteps = modo === "contrato" ? totalStepsContrato : totalStepsCaso;
+
+  // Progresso fino do fluxo "caso" — substitui a barra macro de "Etapa X/3"
+  // (que não refletia as sub-telas do Step 2). Conta as telas reais: resposta
+  // imediata (1) + sub-telas de detalhe do tipo escolhido + e-mail (1).
+  const casoTelasTotal = tipoCaso ? maxSubStepsPorTipo(tipoCaso) + 2 : 0;
+  const casoTelaIndex =
+    !tipoCaso ? 0 :
+    step === 1 ? 1 :
+    step === 2 ? 1 + casoSubStep :
+    step === 3 ? casoTelasTotal :
+    step === 99 ? casoTelasTotal :
+    0;
+
+  // Atalho de anúncio: /enviar?caso=produto_defeito (etc.) pula Step 0 e a
+  // grade do Step 1, caindo direto na resposta imediata do tipo já escolhido.
+  // UTM é capturado antes disso, no module-load de lib/analytics/init.ts —
+  // não precisa de tratamento aqui. enviar_view é disparado sempre (venha ou
+  // não pelo atalho), uma vez por carregamento da página.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const casoParam = params.get("caso");
+    const tiposValidos = SITUACOES_CASO.map((s) => s.id) as string[];
+    const casoValido = casoParam && tiposValidos.includes(casoParam) ? (casoParam as TipoCaso) : null;
+    if (casoValido) {
+      setModo("caso");
+      setStep(1);
+      setTipoCaso(casoValido);
+      setCasoSubStep(1);
+      trackEvent("enviar_tipo_caso", { tipo: casoValido, caso: casoValido, origem: "link" });
+      trackEvent("enviar_etapa_vista", { etapa: "resposta_imediata", caso: casoValido });
+      window.history.replaceState({}, "", "/enviar");
+    }
+    trackEvent("enviar_view", { caso: casoValido ?? undefined });
+  }, []);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -327,6 +438,30 @@ export default function Page() {
     });
   }, [unlockedAnalysis, resultado, modo]);
 
+  // Telemetria de etapa — só pro fluxo "caso" (o que o teste de anúncio usa).
+  // Disparo IMPERATIVO (direto no ponto da transição), não reativo a partir
+  // de um id derivado do estado: a versão anterior comparava um id ("tipo",
+  // "resposta_imediata", "detalhes_N", "email") contra o valor do render
+  // anterior numa dependência de useEffect — se duas atualizações de estado
+  // (ex.: casoSubStep e step mudando juntos, ou dois cliques rápidos antes do
+  // React re-renderizar) ficassem batched num único commit, o valor
+  // intermediário nunca era renderizado e o efeito nunca via aquele id, então
+  // a tela correspondente nunca era contada. Disparando direto em next()/
+  // back()/escolherTipoCaso(), cada transição tentada conta exatamente uma
+  // vez, não importa como o React agrupa os renders.
+  function trackEtapaVista(etapa: string, casoOverride?: TipoCaso | null) {
+    trackEvent("enviar_etapa_vista", { etapa, caso: (casoOverride ?? tipoCaso) ?? undefined });
+  }
+
+  // Escolha do tipo de caso na grade — reseta a sub-tela do Step 2 (um tipo
+  // novo começa do zero, mesmo se outro tipo já tinha avançado sub-telas).
+  function escolherTipoCaso(tipo: TipoCaso) {
+    setTipoCaso(tipo);
+    setCasoSubStep(1);
+    trackEvent("enviar_tipo_caso", { tipo, caso: tipo, origem: "click" });
+    trackEtapaVista("resposta_imediata", tipo);
+  }
+
   async function registrarLead(payload: any) {
     try {
       await fetch("/api/lead", {
@@ -341,8 +476,10 @@ export default function Page() {
     setModo(m);
     setStep(1);
     setError("");
-    if (m === "caso") trackEvent("enviar_inicio");
-    else if (m === "contrato") trackEvent("analise_contrato_inicio");
+    if (m === "caso") {
+      trackEvent("enviar_inicio");
+      trackEvent("enviar_etapa_vista", { etapa: "tipo" });
+    } else if (m === "contrato") trackEvent("analise_contrato_inicio");
   }
 
   function next() {
@@ -359,59 +496,153 @@ export default function Page() {
     }
     if (modo === "caso") {
       if (step === 1 && !tipoCaso) { setError("Escolha o que aconteceu com você."); return; }
+      if (step === 1 && tipoCaso) {
+        trackEtapaVista("detalhes_1");
+        setStep((s) => s + 1);
+        return;
+      }
       if (step === 2) {
-        if (tipoCaso === "voo_atrasado") {
-          if (!nomeCompleto.trim()) { setError("Informe seu nome completo."); return; }
-          if (!numVoo.trim()) { setError("Informe o número do voo."); return; }
-          if (!dataVoo) { setError("Informe a data do voo."); return; }
-          if (!ciaAerea) { setError("Selecione a companhia aérea."); return; }
-        } else if (tipoCaso === "voo_cancelado") {
-          if (!nomeCompleto.trim()) { setError("Informe seu nome completo."); return; }
-          if (!numVoo.trim()) { setError("Informe o número do voo."); return; }
-          if (!dataVoo) { setError("Informe a data do voo."); return; }
-          if (!ciaAerea) { setError("Selecione a companhia aérea."); return; }
-          if (!voocanOferecido) { setError("Selecione o que a companhia ofereceu."); return; }
-          if (!voocanAviso) { setError("Selecione quando você soube do cancelamento."); return; }
-        } else if (tipoCaso === "bagagem") {
-          if (!nomeCompleto.trim()) { setError("Informe seu nome completo."); return; }
-          if (!numVoo.trim()) { setError("Informe o número do voo."); return; }
-          if (!dataVoo) { setError("Informe a data do voo."); return; }
-          if (!ciaAerea) { setError("Selecione a companhia aérea."); return; }
-          if (!tipoBagagem) { setError("Selecione o que aconteceu com sua bagagem."); return; }
-          if (!bagPir) { setError("Informe se você fez o PIR na companhia."); return; }
-          if (!bagValor.trim()) { setError("Informe o valor estimado do prejuízo."); return; }
-        } else if (tipoCaso === "servico_nao_entregue") {
-          if (!servNome.trim()) { setError("Informe qual serviço foi contratado."); return; }
-          if (!servEmpresa.trim()) { setError("Informe o nome da empresa."); return; }
-          if (!servValor.trim()) { setError("Informe o valor pago."); return; }
-          if (!servPrazo) { setError("Informe quando foi contratado."); return; }
-          if (!servComprovante) { setError("Informe se tem comprovante de pagamento."); return; }
-          if (!servResposta) { setError("Informe se a empresa respondeu alguma vez."); return; }
-        } else if (tipoCaso === "cobranca_indevida") {
-          if (!cobrancaTipo) { setError("Selecione o que a empresa fez."); return; }
-          if (!cobrancaEmpresa.trim()) { setError("Informe o nome da empresa."); return; }
-          if (!cobrancaValor.trim()) { setError("Informe o valor cobrado."); return; }
-          if (!cobrancaSerasa) { setError("Informe se seu nome foi ao Serasa/SPC."); return; }
-          if (!cobrancaComprovante) { setError("Informe se você tem comprovante."); return; }
-        } else if (tipoCaso === "produto_defeito") {
-          if (!prodNome.trim()) { setError("Informe o que você comprou."); return; }
-          if (!prodProblema) { setError("Selecione qual o problema."); return; }
-          if (!prodPrazo) { setError("Informe quando você comprou."); return; }
-          if (!prodOnde) { setError("Informe onde você comprou."); return; }
-          if (!prodEmpresa.trim()) { setError("Informe o nome da empresa."); return; }
-          if (!prodValor.trim()) { setError("Informe o valor do produto."); return; }
-        } else {
-          if ((descricaoCasoRef.current?.value || "").trim().length < 30) { setError("Conta um pouco mais sobre o que aconteceu."); return; }
+        const erro = validarSubStepCaso();
+        if (erro) { setError(erro); return; }
+        const maxima = maxSubStepsPorTipo(tipoCaso);
+        if (casoSubStep < maxima) {
+          const proximo = casoSubStep + 1;
+          setCasoSubStep(proximo);
+          trackEtapaVista(`detalhes_${proximo}`);
+          return;
         }
+        setCasoSubStep(1);
+        trackEtapaVista("email");
+        setStep((s) => s + 1);
+        return;
       }
     }
     setStep((s) => s + 1);
   }
 
+  // Valida só os campos da sub-tela atual do Step 2 (telas curtas de 2-3
+  // campos) — o valor da causa (bagValor/cobrancaValor/servValor/prodValor)
+  // deixou de ser obrigatório em todos os tipos: pode ficar em branco e ser
+  // preenchido depois, na página do caso.
+  function validarSubStepCaso(): string | null {
+    if (tipoCaso === "voo_atrasado") {
+      if (casoSubStep === 1) {
+        if (!nomeCompleto.trim()) return "Informe seu nome completo.";
+        if (!numVoo.trim()) return "Informe o número do voo.";
+      } else if (casoSubStep === 2) {
+        if (!dataVoo) return "Informe a data do voo.";
+        if (!ciaAerea) return "Selecione a companhia aérea.";
+      }
+      return null; // substeps 3 e 4 (assistências) são opcionais
+    }
+    if (tipoCaso === "voo_cancelado") {
+      if (casoSubStep === 1) {
+        if (!nomeCompleto.trim()) return "Informe seu nome completo.";
+        if (!numVoo.trim()) return "Informe o número do voo.";
+      } else if (casoSubStep === 2) {
+        if (!dataVoo) return "Informe a data do voo.";
+        if (!ciaAerea) return "Selecione a companhia aérea.";
+      } else if (casoSubStep === 3) {
+        if (!voocanOferecido) return "Selecione o que a companhia ofereceu.";
+        if (!voocanAviso) return "Selecione quando você soube do cancelamento.";
+      }
+      return null; // substep 4 (prejuízos) é opcional
+    }
+    if (tipoCaso === "bagagem") {
+      if (casoSubStep === 1) {
+        if (!nomeCompleto.trim()) return "Informe seu nome completo.";
+        if (!numVoo.trim()) return "Informe o número do voo.";
+      } else if (casoSubStep === 2) {
+        if (!dataVoo) return "Informe a data do voo.";
+        if (!ciaAerea) return "Selecione a companhia aérea.";
+      } else if (casoSubStep === 3) {
+        if (!tipoBagagem) return "Selecione o que aconteceu com sua bagagem.";
+        if (!bagPir) return "Informe se você fez o PIR na companhia.";
+      }
+      return null; // substep 4 (valor) é opcional
+    }
+    if (tipoCaso === "cobranca_indevida") {
+      if (casoSubStep === 1) {
+        if (!cobrancaTipo) return "Selecione o que a empresa fez.";
+        if (!cobrancaEmpresa.trim()) return "Informe o nome da empresa.";
+      } else if (casoSubStep === 2) {
+        if (!cobrancaSerasa) return "Informe se seu nome foi ao Serasa/SPC.";
+      } else if (casoSubStep === 3) {
+        if (!cobrancaComprovante) return "Informe se você tem comprovante.";
+      }
+      return null; // valor (na tela 2) é opcional
+    }
+    if (tipoCaso === "produto_defeito") {
+      if (casoSubStep === 1) {
+        if (!prodNome.trim()) return "Informe o que você comprou.";
+        if (!prodProblema) return "Selecione qual o problema.";
+      } else if (casoSubStep === 2) {
+        if (!prodPrazo) return "Informe quando você comprou.";
+        if (!prodOnde) return "Informe onde você comprou.";
+      } else if (casoSubStep === 3) {
+        if (!prodEmpresa.trim()) return "Informe o nome da empresa.";
+      }
+      return null; // valor (na tela 3) é opcional
+    }
+    if (tipoCaso === "servico_nao_entregue") {
+      if (casoSubStep === 1) {
+        if (!servNome.trim()) return "Informe qual serviço foi contratado.";
+        if (!servEmpresa.trim()) return "Informe o nome da empresa.";
+      } else if (casoSubStep === 2) {
+        if (!servPrazo) return "Informe quando foi contratado.";
+      } else if (casoSubStep === 3) {
+        if (!servComprovante) return "Informe se tem comprovante de pagamento.";
+        if (!servResposta) return "Informe se a empresa respondeu alguma vez.";
+      }
+      return null; // valor (na tela 2) é opcional
+    }
+    // Fallback (!isCasoAtivo) — textarea único, sem sub-telas.
+    if ((descricaoCasoRef.current?.value || "").trim().length < 30) return "Conta um pouco mais sobre o que aconteceu.";
+    return null;
+  }
+
+  function maxSubStepsPorTipo(tipo: TipoCaso | null): number {
+    switch (tipo) {
+      case "voo_atrasado": return 4;
+      case "voo_cancelado": return 4;
+      case "bagagem": return 4;
+      case "cobranca_indevida": return 3;
+      case "produto_defeito": return 3;
+      case "servico_nao_entregue": return 3;
+      default: return 1;
+    }
+  }
+
   function back() {
     setError("");
-    if (step === 1) { setModo(null); setStep(0); }
-    else setStep((s) => Math.max(1, s - 1));
+    if (modo === "caso" && step === 2 && casoSubStep > 1) {
+      const anterior = casoSubStep - 1;
+      setCasoSubStep(anterior);
+      trackEtapaVista(`detalhes_${anterior}`);
+      return;
+    }
+    if (modo === "caso" && step === 2 && casoSubStep === 1) {
+      trackEtapaVista("resposta_imediata");
+      setStep((s) => Math.max(1, s - 1));
+      return;
+    }
+    if (modo === "caso" && step === 1 && tipoCaso) {
+      setTipoCaso(null);
+      // Não usa trackEtapaVista aqui: "?? tipoCaso" trataria null como
+      // "nenhum override" e cairia de volta pro tipo antigo (ainda não
+      // limpo nesse fechamento, por conta do setTipoCaso ser assíncrono).
+      trackEvent("enviar_etapa_vista", { etapa: "tipo" });
+      return;
+    }
+    if (step === 1) { setModo(null); setStep(0); return; }
+    if (modo === "caso" && step === 3) {
+      const ultima = maxSubStepsPorTipo(tipoCaso);
+      setCasoSubStep(ultima);
+      trackEtapaVista(`detalhes_${ultima}`);
+      setStep((s) => Math.max(1, s - 1));
+      return;
+    }
+    setStep((s) => Math.max(1, s - 1));
   }
 
 
@@ -466,7 +697,6 @@ export default function Page() {
 
   async function analisarCaso() {
     if (!emailValido(emailUsuario)) { setError("Informe seu e-mail para receber os documentos"); return; }
-    salvarLead({ email: emailUsuario, origem: "caso", tipo_caso: tipoCaso ?? undefined, querLembrete, utm: lerUtm() });
     try {
       setLoading(true); setError(""); setResultado(null);
       let descricaoCaso = descricaoCasoRef.current?.value || "";
@@ -517,7 +747,8 @@ export default function Page() {
             nao: "não fez PIR",
             tentei_nao_consegui: "tentou mas não conseguiu registrar PIR",
           };
-          descricaoCaso += ` Ocorrência: ${bagLabel[tipoBagagem] || tipoBagagem}. PIR: ${pirLabel[bagPir] || bagPir}. Valor estimado do prejuízo: R$ ${bagValor}.`;
+          const bagValorTxt = bagValor.trim() ? ` Valor estimado do prejuízo: R$ ${bagValor}.` : "";
+          descricaoCaso += ` Ocorrência: ${bagLabel[tipoBagagem] || tipoBagagem}. PIR: ${pirLabel[bagPir] || bagPir}.${bagValorTxt}`;
         }
       } else if (tipoCaso === "servico_nao_entregue") {
         const prazoLabel: Record<string,string> = {
@@ -532,8 +763,9 @@ export default function Page() {
           prometeu_nao_entregou: "prometeu entregar mas não entregou",
           prometeu_nao_devolveu: "disse que ia devolver mas não devolveu",
         };
+        const servValorTxt = servValor.trim() ? ` Valor pago: R$ ${servValor}.` : "";
         descricaoCaso =
-          `Serviço contratado: ${servNome}. Empresa: ${servEmpresa}. Valor pago: R$ ${servValor}. ` +
+          `Serviço contratado: ${servNome}. Empresa: ${servEmpresa}.${servValorTxt} ` +
           `Contratado há: ${prazoLabel[servPrazo] || servPrazo}. Comprovante: ${compLabel[servComprovante] || servComprovante}. ` +
           `Retorno da empresa: ${respLabel[servResposta] || servResposta}.`;
       } else if (tipoCaso === "cobranca_indevida") {
@@ -545,9 +777,10 @@ export default function Page() {
         };
         const serasaLabel: Record<string,string> = { sim: "sim", nao: "não", nao_sei: "não sabe ainda" };
         const compLabel: Record<string,string> = { sim: "sim, tem comprovante", nao: "não tem comprovante" };
+        const cobrancaValorTxt = cobrancaValor.trim() ? ` Valor cobrado: R$ ${cobrancaValor}.` : "";
         descricaoCaso =
-          `Situação: ${tpLabel[cobrancaTipo] || cobrancaTipo}. Empresa: ${cobrancaEmpresa}. ` +
-          `Valor cobrado: R$ ${cobrancaValor}. Negativação (Serasa/SPC): ${serasaLabel[cobrancaSerasa] || cobrancaSerasa}. ` +
+          `Situação: ${tpLabel[cobrancaTipo] || cobrancaTipo}. Empresa: ${cobrancaEmpresa}.${cobrancaValorTxt} ` +
+          `Negativação (Serasa/SPC): ${serasaLabel[cobrancaSerasa] || cobrancaSerasa}. ` +
           `Comprovante: ${compLabel[cobrancaComprovante] || cobrancaComprovante}.`;
       } else if (tipoCaso === "produto_defeito") {
         const probLabel: Record<string,string> = {
@@ -567,11 +800,14 @@ export default function Page() {
           site_app: "site/app (compra online)",
           marketplace: "marketplace (Mercado Livre, Shopee, etc)",
         };
+        const prodValorTxt = prodValor.trim() ? ` Valor: R$ ${prodValor}.` : "";
         descricaoCaso =
           `Produto: ${prodNome}. Problema: ${probLabel[prodProblema] || prodProblema}. ` +
           `Comprado ${prazoLabel[prodPrazo] || prodPrazo} em ${ondeLabel[prodOnde] || prodOnde}. ` +
-          `Empresa: ${prodEmpresa}. Valor: R$ ${prodValor}.`;
+          `Empresa: ${prodEmpresa}.${prodValorTxt}`;
       }
+      setDescricaoCasoFinal(descricaoCaso);
+      salvarLead({ email: emailUsuario, origem: "caso", tipo_caso: tipoCaso ?? undefined, querLembrete, descricaoCaso, utm: lerUtm() });
       const situacao = SITUACOES_CASO.find((s) => s.id === tipoCaso);
       const res = await fetch("/api/analyze-pdf", {
         method: "POST",
@@ -586,8 +822,8 @@ export default function Page() {
       let data: any;
       try { data = JSON.parse(raw); } catch { data = {}; }
       if (!data.plano_acao) data.plano_acao = {};
-      data.plano_acao.resumo_direitos = data.plano_acao.resumo_direitos || gerarResumoDireitos(tipoCaso!, cia);
-      data.plano_acao.pedidos_cabiveis = data.plano_acao.pedidos_cabiveis || pedidosCabiveis(tipoCaso!);
+      data.plano_acao.resumo_direitos = data.plano_acao.resumo_direitos || gerarResumoDireitos(tipoCaso!, cia, prodProblema, prodOnde, prodPrazo);
+      data.plano_acao.pedidos_cabiveis = data.plano_acao.pedidos_cabiveis || pedidosCabiveis(tipoCaso!, prodProblema);
 
       // O e-mail de notificação e o token pra mandar cópia são sempre gerados
       // no SERVIDOR (/api/caso/preparar-email) — nunca confiamos em
@@ -603,6 +839,10 @@ export default function Page() {
             tipoCaso, descricao: descricaoCaso,
             ciaNome: ciaParaEmail?.nome, ciaEmail: ciaParaEmail?.email,
             email: emailUsuario,
+            prodProblema: tipoCaso === "produto_defeito" ? prodProblema : undefined,
+            prodOnde: tipoCaso === "produto_defeito" ? prodOnde : undefined,
+            prodPrazo: tipoCaso === "produto_defeito" ? prodPrazo : undefined,
+            servPrazo: tipoCaso === "servico_nao_entregue" ? servPrazo : undefined,
           }),
         });
         const prepData = await prepRes.json();
@@ -612,12 +852,12 @@ export default function Page() {
         }
       } catch { /* segue com o fallback abaixo */ }
       if (!data.plano_acao.email_empresa) {
-        data.plano_acao.email_empresa = gerarEmailEmpresa(tipoCaso!, descricaoCaso, ciaParaEmail);
+        data.plano_acao.email_empresa = gerarEmailEmpresa(tipoCaso!, descricaoCaso, ciaParaEmail, prodProblema, prodOnde, prodPrazo, servPrazo);
       }
 
       setResultado(data);
       setEmailCopiaToken(token);
-      trackEvent("plano_gerado");
+      trackEvent("plano_gerado", { caso: tipoCaso ?? undefined });
       registrarLead({ email: emailUsuario, modo: "caso", tipoCaso, ciaAerea, evento: "caso_gerado" });
       // Manda uma cópia do e-mail grátis pro próprio usuário — não bloqueia a
       // navegação se falhar. Só dispara quando temos o token assinado.
@@ -628,6 +868,7 @@ export default function Page() {
           body: JSON.stringify({ token }),
         }).catch(() => {});
       }
+      trackEvent("enviar_resultado_visto", { caso: tipoCaso ?? undefined });
       setStep(99);
     } catch (err: any) {
       setError(err?.message || "Erro ao analisar o caso.");
@@ -679,16 +920,19 @@ export default function Page() {
       const tipoLabel: Record<string, string> = { voo_atrasado: "atraso do voo", voo_cancelado: "cancelamento do voo", bagagem: "problema com bagagem" };
       descricao = `Passageiro ${nomeCompleto}${cpf ? ", CPF " + cpf : ""}. Voo ${numVoo}${dataFmt ? " em " + dataFmt : ""}. ${SITUACOES_CASO.find((s) => s.id === tipoCaso)?.titulo || tipoLabel[tipoCaso!] || ""}.`;
     } else if (tipoCaso === "cobranca_indevida") {
-      descricao = `Empresa: ${cobrancaEmpresa}. Valor cobrado: R$ ${cobrancaValor}. Negativação (Serasa/SPC): ${cobrancaSerasa === "sim" ? "sim" : cobrancaSerasa === "nao" ? "não" : "não sabe ainda"}.`;
+      const valorTxt = cobrancaValor.trim() ? ` Valor cobrado: R$ ${cobrancaValor}.` : "";
+      descricao = `Empresa: ${cobrancaEmpresa}.${valorTxt} Negativação (Serasa/SPC): ${cobrancaSerasa === "sim" ? "sim" : cobrancaSerasa === "nao" ? "não" : "não sabe ainda"}.`;
     } else if (tipoCaso === "produto_defeito") {
-      descricao = `Produto: ${prodNome}. Empresa: ${prodEmpresa}. Valor: R$ ${prodValor}.`;
+      const valorTxt = prodValor.trim() ? ` Valor: R$ ${prodValor}.` : "";
+      descricao = `Produto: ${prodNome}. Empresa: ${prodEmpresa}.${valorTxt}`;
     } else if (tipoCaso === "servico_nao_entregue") {
-      descricao = `Serviço: ${servNome}. Empresa: ${servEmpresa}. Valor pago: R$ ${servValor}.`;
+      const valorTxt = servValor.trim() ? ` Valor pago: R$ ${servValor}.` : "";
+      descricao = `Serviço: ${servNome}. Empresa: ${servEmpresa}.${valorTxt}`;
     }
 
     // Salva o e-mail gerado no localStorage pra /sucesso mostrar
     try {
-      const emailGerado = gerarEmailEmpresa(tipoCaso!, descricao, ciaParaEmail);
+      const emailGerado = gerarEmailEmpresa(tipoCaso!, descricao, ciaParaEmail, prodProblema, prodOnde, prodPrazo, servPrazo);
       const paraEmpresa =
         isVoo ? (cia && cia.id !== "outra" && cia.email ? cia.email : "consulte o site da companhia") :
         tipoCaso === "cobranca_indevida" ? "consulte o site da empresa (SAC)" :
@@ -709,7 +953,7 @@ export default function Page() {
     if (isVoo && nomeCompleto) {
       descricaoCurta = `${situacaoTitulo} — ${nomeCompleto}${numVoo ? ` · Voo ${numVoo}` : ""}`;
     } else if (tipoCaso === "cobranca_indevida" && cobrancaEmpresa) {
-      descricaoCurta = `Cobrança indevida — ${cobrancaEmpresa} · R$ ${cobrancaValor}`;
+      descricaoCurta = `Cobrança indevida — ${cobrancaEmpresa}${cobrancaValor.trim() ? ` · R$ ${cobrancaValor}` : ""}`;
     } else if (tipoCaso === "produto_defeito" && prodNome) {
       descricaoCurta = `Produto defeituoso — ${prodNome}${prodEmpresa ? ` · ${prodEmpresa}` : ""}`;
     } else if (tipoCaso === "servico_nao_entregue" && servNome) {
@@ -910,18 +1154,35 @@ export default function Page() {
           </a>
         </div>
 
-        {/* Progresso */}
-        {showProgress && (
-          <div className="mb-6 rounded-[24px] border border-slate-200 bg-white p-5">
-            <div className="mb-2 flex items-center justify-between">
-              <span className="text-sm font-semibold text-slate-600">Etapa</span>
-              <span className="text-sm font-semibold text-[#2854ff]">{Math.min(progressStep, totalSteps)}/{totalSteps}</span>
+        {/* Progresso — uma barra só. No fluxo "caso" com tipo já escolhido,
+            conta as telas reais (resposta imediata + sub-telas + e-mail); na
+            grade inicial (sem tipo) e no fluxo "contrato", usa a etapa macro. */}
+        {modo === "caso" && tipoCaso ? (
+          casoTelaIndex > 0 && (
+            <div className="mb-6 rounded-[24px] border border-slate-200 bg-white p-5">
+              <div className="mb-2 flex items-center justify-between">
+                <span className="text-sm font-semibold text-slate-600">Passo</span>
+                <span className="text-sm font-semibold text-[#2854ff]">{casoTelaIndex} de {casoTelasTotal}</span>
+              </div>
+              <div className="h-3 rounded-full bg-slate-100">
+                <div className="h-3 rounded-full bg-[#2854ff] transition-all duration-500"
+                  style={{ width: `${(casoTelaIndex / casoTelasTotal) * 100}%` }} />
+              </div>
             </div>
-            <div className="h-3 rounded-full bg-slate-100">
-              <div className="h-3 rounded-full bg-[#2854ff] transition-all duration-500"
-                style={{ width: `${(Math.min(progressStep, totalSteps) / totalSteps) * 100}%` }} />
+          )
+        ) : (
+          showProgress && modo !== "caso" && (
+            <div className="mb-6 rounded-[24px] border border-slate-200 bg-white p-5">
+              <div className="mb-2 flex items-center justify-between">
+                <span className="text-sm font-semibold text-slate-600">Etapa</span>
+                <span className="text-sm font-semibold text-[#2854ff]">{Math.min(progressStep, totalSteps)}/{totalSteps}</span>
+              </div>
+              <div className="h-3 rounded-full bg-slate-100">
+                <div className="h-3 rounded-full bg-[#2854ff] transition-all duration-500"
+                  style={{ width: `${(Math.min(progressStep, totalSteps) / totalSteps) * 100}%` }} />
+              </div>
             </div>
-          </div>
+          )
         )}
 
         {error && (
@@ -1023,6 +1284,15 @@ export default function Page() {
             <input type="email" required value={emailUsuario} onChange={(e) => setEmailUsuario(e.target.value)}
               placeholder="voce@email.com"
               className="w-full rounded-[18px] border border-slate-300 bg-white px-4 py-4 text-lg outline-none" />
+            {emailUsuario.trim().length > 0 && !emailValido(emailUsuario) ? (
+              <p className="mt-1.5 text-xs font-semibold text-red-600">⚠ Esse e-mail não parece completo — confira se está certo.</p>
+            ) : (
+              <p className="mt-1.5 text-xs text-slate-500">Confira se está certo: é pra esse e-mail que vamos mandar sua análise.</p>
+            )}
+            <p className="mt-3 text-xs text-slate-400 leading-relaxed">
+              Ao continuar, você concorda com o uso do seu e-mail conforme nossa{" "}
+              <a href="/privacidade" target="_blank" rel="noopener noreferrer" className="underline text-slate-500 hover:text-slate-700">política de privacidade</a>.
+            </p>
             <Nav nextLabel="Revisar e analisar" onNext={next} onBack={back} />
           </Shell>
         )}
@@ -1057,15 +1327,15 @@ export default function Page() {
           </Shell>
         )}
 
-        {/* CASO step 1 */}
-        {modo === "caso" && step === 1 && (
+        {/* CASO step 1 — grade de tipos (só quando nenhum tipo foi escolhido ainda) */}
+        {modo === "caso" && step === 1 && !tipoCaso && (
           <Shell title="O que aconteceu com você?" subtitle="Escolha a situação que melhor descreve o seu caso.">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               {SITUACOES_CASO.map((s) => {
                 const ativo = s.id === "voo_atrasado" || s.id === "voo_cancelado" || s.id === "bagagem" || s.id === "cobranca_indevida" || s.id === "produto_defeito" || s.id === "servico_nao_entregue";
                 return (
                   <button key={s.id} type="button"
-                    onClick={() => { if (ativo) { setTipoCaso(s.id); trackEvent("enviar_tipo_caso", { tipo: s.id }); } }}
+                    onClick={() => { if (ativo) escolherTipoCaso(s.id); }}
                     className={`rounded-[18px] border-2 p-4 text-left transition-all relative ${
                       !ativo ? "border-slate-100 bg-slate-50 cursor-not-allowed opacity-60" :
                       tipoCaso === s.id ? "border-[#D4AF37] bg-amber-50" : "border-slate-200 bg-white hover:border-slate-300"
@@ -1084,49 +1354,71 @@ export default function Page() {
                 );
               })}
             </div>
-            <Nav nextLabel="Continuar" onNext={next} onBack={back} />
+            <div className="mt-8">
+              <button type="button" onClick={back} className="rounded-full border border-slate-200 px-5 py-3 text-sm font-semibold text-slate-700">Voltar</button>
+            </div>
           </Shell>
         )}
 
-        {/* CASO step 2 — VOO ATRASADO (dados pessoais + cia + perguntas de atraso) */}
+        {/* CASO step 1 — resposta imediata (assim que o tipo é escolhido, por clique ou pelo atalho ?caso=) */}
+        {modo === "caso" && step === 1 && tipoCaso && (
+          <Shell title={RESPOSTA_IMEDIATA[tipoCaso].titulo} subtitle="Antes de pedir qualquer detalhe, veja o que a lei já garante a você.">
+            <div className="rounded-[14px] bg-blue-50 border border-blue-100 p-4 space-y-2.5">
+              {RESPOSTA_IMEDIATA[tipoCaso].pontos.map((p, i) => (
+                <div key={i} className="flex gap-2 items-start text-sm text-blue-800 leading-relaxed">
+                  <span className="mt-0.5" aria-hidden="true">•</span>
+                  <span>{p}</span>
+                </div>
+              ))}
+              <div className="text-xs text-blue-600 pt-1">Fonte: {RESPOSTA_IMEDIATA[tipoCaso].fonte} · Orientativo, a Clara aponta o caminho — não substitui um advogado.</div>
+            </div>
+            <Nav nextLabel="Montar meu plano" onNext={next} onBack={back} />
+          </Shell>
+        )}
+
+        {/* CASO step 2 — VOO ATRASADO, em 4 sub-telas curtas (dados pessoais + cia + perguntas de atraso) */}
         {modo === "caso" && step === 2 && tipoCaso === "voo_atrasado" && (
-          <Shell title="Seus dados para o caso" subtitle="A Clara vai preparar tudo com seu nome e número de voo.">
-            <div className="space-y-5">
-              <div>
-                <label className="block text-sm font-semibold text-slate-700 mb-2">Nome completo</label>
-                <input type="text" value={nomeCompleto} onChange={(e) => setNomeCompleto(e.target.value)}
-                  placeholder="Como consta no documento de identidade"
-                  className="w-full rounded-[18px] border border-slate-300 bg-white px-4 py-3 text-base outline-none" />
-              </div>
-              {/* CPF só é pedido depois, na hora do Kit Juizado (petição) — não antes do plano grátis */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <Shell title={casoSubStep === 1 ? "Seus dados" : casoSubStep === 2 ? "Seu voo" : casoSubStep === 3 ? "Sobre o atraso" : "Mais detalhes (opcional)"}
+            subtitle="A Clara vai preparar tudo com seu nome e número de voo.">
+            {casoSubStep === 1 && (
+              <div className="space-y-5">
+                <div>
+                  <label className="block text-sm font-semibold text-slate-700 mb-2">Nome completo</label>
+                  <input type="text" value={nomeCompleto} onChange={(e) => setNomeCompleto(e.target.value)}
+                    placeholder="Como consta no documento de identidade"
+                    className="w-full rounded-[18px] border border-slate-300 bg-white px-4 py-3 text-base outline-none" />
+                </div>
+                {/* CPF só é pedido depois, na hora do Kit Juizado (petição) — não antes do plano grátis */}
                 <div>
                   <label className="block text-sm font-semibold text-slate-700 mb-2">Número do voo</label>
                   <input type="text" value={numVoo} onChange={(e) => setNumVoo(e.target.value.toUpperCase())}
                     placeholder="Ex: LA1234 ou G31234"
                     className="w-full rounded-[18px] border border-slate-300 bg-white px-4 py-3 text-base outline-none" />
                 </div>
+              </div>
+            )}
+            {casoSubStep === 2 && (
+              <div className="space-y-5">
                 <div>
                   <label className="block text-sm font-semibold text-slate-700 mb-2">Data do voo</label>
                   <input type="date" value={dataVoo} onChange={(e) => setDataVoo(e.target.value)}
                     className="w-full rounded-[18px] border border-slate-300 bg-white px-4 py-3 text-base outline-none" />
                 </div>
-              </div>
-              <div>
-                <label className="block text-sm font-semibold text-slate-700 mb-3">Companhia aérea</label>
-                <div className="grid grid-cols-2 gap-2">
-                  {CIAS_AEREAS.map((cia) => (
-                    <button key={cia.id} type="button" onClick={() => setCiaAerea(cia.id)}
-                      className={`rounded-[16px] border-2 p-3 text-left transition-all ${ciaAerea === cia.id ? "border-[#D4AF37] bg-amber-50" : "border-slate-200 bg-white hover:border-slate-300"}`}>
-                      <div className="text-sm font-semibold text-[#0e2b50]">{cia.nome}</div>
-                    </button>
-                  ))}
+                <div>
+                  <label className="block text-sm font-semibold text-slate-700 mb-3">Companhia aérea</label>
+                  <div className="grid grid-cols-2 gap-2">
+                    {CIAS_AEREAS.map((cia) => (
+                      <button key={cia.id} type="button" onClick={() => setCiaAerea(cia.id)}
+                        className={`rounded-[16px] border-2 p-3 text-left transition-all ${ciaAerea === cia.id ? "border-[#D4AF37] bg-amber-50" : "border-slate-200 bg-white hover:border-slate-300"}`}>
+                        <div className="text-sm font-semibold text-[#0e2b50]">{cia.nome}</div>
+                      </button>
+                    ))}
+                  </div>
                 </div>
               </div>
-              {/* Perguntas para calcular probabilidade */}
-              <div className="rounded-[14px] bg-slate-50 border border-slate-200 p-4 space-y-4">
-                <div className="text-xs font-bold text-slate-600 uppercase tracking-wider">Detalhes do problema</div>
-
+            )}
+            {casoSubStep === 3 && (
+              <div className="space-y-5">
                 <div>
                   <label className="block text-sm font-semibold text-slate-700 mb-2">Quanto tempo de atraso?</label>
                   <div className="grid grid-cols-2 gap-2">
@@ -1145,7 +1437,6 @@ export default function Page() {
                     ))}
                   </div>
                 </div>
-
                 <div>
                   <label className="block text-sm font-semibold text-slate-700 mb-2">Recebeu voucher de alimentação?</label>
                   <div className="grid grid-cols-3 gap-2">
@@ -1161,7 +1452,10 @@ export default function Page() {
                     ))}
                   </div>
                 </div>
-
+              </div>
+            )}
+            {casoSubStep === 4 && (
+              <div className="space-y-5">
                 <div>
                   <label className="block text-sm font-semibold text-slate-700 mb-2">Recebeu voucher de hotel?</label>
                   <div className="grid grid-cols-2 gap-2">
@@ -1176,7 +1470,6 @@ export default function Page() {
                     ))}
                   </div>
                 </div>
-
                 <div>
                   <label className="block text-sm font-semibold text-slate-700 mb-2">Teve despesas extras comprovadas?</label>
                   <p className="text-xs text-slate-500 mb-2">Hotel, transporte, refeição paga do próprio bolso</p>
@@ -1193,51 +1486,55 @@ export default function Page() {
                   </div>
                 </div>
               </div>
-
-            </div>
+            )}
             {/* Telefone e documentos só são pedidos depois, na hora do Kit Juizado */}
             <Nav nextLabel="Continuar" onNext={next} onBack={back} />
           </Shell>
         )}
 
-        {/* CASO step 2 — VOO CANCELADO */}
+        {/* CASO step 2 — VOO CANCELADO, em 4 sub-telas curtas */}
         {modo === "caso" && step === 2 && tipoCaso === "voo_cancelado" && (
-          <Shell title="Seus dados para o caso" subtitle="A Clara vai preparar tudo com seu nome e número de voo.">
-            <div className="space-y-5">
-              <div>
-                <label className="block text-sm font-semibold text-slate-700 mb-2">Nome completo</label>
-                <input type="text" value={nomeCompleto} onChange={(e) => setNomeCompleto(e.target.value)}
-                  placeholder="Como consta no documento de identidade"
-                  className="w-full rounded-[18px] border border-slate-300 bg-white px-4 py-3 text-base outline-none" />
-              </div>
-              {/* CPF só é pedido depois, na hora do Kit Juizado (petição) — não antes do plano grátis */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <Shell title={casoSubStep === 1 ? "Seus dados" : casoSubStep === 2 ? "Seu voo" : casoSubStep === 3 ? "Sobre o cancelamento" : "Prejuízo adicional (opcional)"}
+            subtitle="A Clara vai preparar tudo com seu nome e número de voo.">
+            {casoSubStep === 1 && (
+              <div className="space-y-5">
+                <div>
+                  <label className="block text-sm font-semibold text-slate-700 mb-2">Nome completo</label>
+                  <input type="text" value={nomeCompleto} onChange={(e) => setNomeCompleto(e.target.value)}
+                    placeholder="Como consta no documento de identidade"
+                    className="w-full rounded-[18px] border border-slate-300 bg-white px-4 py-3 text-base outline-none" />
+                </div>
+                {/* CPF só é pedido depois, na hora do Kit Juizado (petição) — não antes do plano grátis */}
                 <div>
                   <label className="block text-sm font-semibold text-slate-700 mb-2">Número do voo</label>
                   <input type="text" value={numVoo} onChange={(e) => setNumVoo(e.target.value.toUpperCase())}
                     placeholder="Ex: LA1234 ou G31234"
                     className="w-full rounded-[18px] border border-slate-300 bg-white px-4 py-3 text-base outline-none" />
                 </div>
+              </div>
+            )}
+            {casoSubStep === 2 && (
+              <div className="space-y-5">
                 <div>
                   <label className="block text-sm font-semibold text-slate-700 mb-2">Data do voo</label>
                   <input type="date" value={dataVoo} onChange={(e) => setDataVoo(e.target.value)}
                     className="w-full rounded-[18px] border border-slate-300 bg-white px-4 py-3 text-base outline-none" />
                 </div>
-              </div>
-              <div>
-                <label className="block text-sm font-semibold text-slate-700 mb-3">Companhia aérea</label>
-                <div className="grid grid-cols-2 gap-2">
-                  {CIAS_AEREAS.map((cia) => (
-                    <button key={cia.id} type="button" onClick={() => setCiaAerea(cia.id)}
-                      className={`rounded-[16px] border-2 p-3 text-left transition-all ${ciaAerea === cia.id ? "border-[#D4AF37] bg-amber-50" : "border-slate-200 bg-white hover:border-slate-300"}`}>
-                      <div className="text-sm font-semibold text-[#0e2b50]">{cia.nome}</div>
-                    </button>
-                  ))}
+                <div>
+                  <label className="block text-sm font-semibold text-slate-700 mb-3">Companhia aérea</label>
+                  <div className="grid grid-cols-2 gap-2">
+                    {CIAS_AEREAS.map((cia) => (
+                      <button key={cia.id} type="button" onClick={() => setCiaAerea(cia.id)}
+                        className={`rounded-[16px] border-2 p-3 text-left transition-all ${ciaAerea === cia.id ? "border-[#D4AF37] bg-amber-50" : "border-slate-200 bg-white hover:border-slate-300"}`}>
+                        <div className="text-sm font-semibold text-[#0e2b50]">{cia.nome}</div>
+                      </button>
+                    ))}
+                  </div>
                 </div>
               </div>
-              <div className="rounded-[14px] bg-slate-50 border border-slate-200 p-4 space-y-4">
-                <div className="text-xs font-bold text-slate-600 uppercase tracking-wider">Sobre o cancelamento</div>
-
+            )}
+            {casoSubStep === 3 && (
+              <div className="space-y-5">
                 <div>
                   <label className="block text-sm font-semibold text-slate-700 mb-2">O que a companhia ofereceu?</label>
                   <div className="grid grid-cols-1 gap-2">
@@ -1254,7 +1551,6 @@ export default function Page() {
                     ))}
                   </div>
                 </div>
-
                 <div>
                   <label className="block text-sm font-semibold text-slate-700 mb-2">O cancelamento foi avisado com antecedência?</label>
                   <div className="grid grid-cols-1 gap-2">
@@ -1270,9 +1566,12 @@ export default function Page() {
                     ))}
                   </div>
                 </div>
-
+              </div>
+            )}
+            {casoSubStep === 4 && (
+              <div className="space-y-5">
                 <div>
-                  <label className="block text-sm font-semibold text-slate-700 mb-2">Teve prejuízo além do voo? <span className="text-slate-400 font-normal">(pode marcar mais de um)</span></label>
+                  <label className="block text-sm font-semibold text-slate-700 mb-2">Teve prejuízo além do voo? <span className="text-slate-400 font-normal">(pode marcar mais de um, ou deixar em branco)</span></label>
                   <div className="grid grid-cols-1 gap-2">
                     {[
                       { v: "hotel", l: "Hotel perdido" },
@@ -1296,50 +1595,54 @@ export default function Page() {
                   </div>
                 </div>
               </div>
-            </div>
+            )}
             <Nav nextLabel="Continuar" onNext={next} onBack={back} />
           </Shell>
         )}
 
-        {/* CASO step 2 — BAGAGEM */}
+        {/* CASO step 2 — BAGAGEM, em 4 sub-telas curtas */}
         {modo === "caso" && step === 2 && tipoCaso === "bagagem" && (
-          <Shell title="Seus dados para o caso" subtitle="A Clara vai preparar tudo com base na ANAC 400/2016 e na Convenção de Montreal.">
-            <div className="space-y-5">
-              <div>
-                <label className="block text-sm font-semibold text-slate-700 mb-2">Nome completo</label>
-                <input type="text" value={nomeCompleto} onChange={(e) => setNomeCompleto(e.target.value)}
-                  placeholder="Como consta no documento de identidade"
-                  className="w-full rounded-[18px] border border-slate-300 bg-white px-4 py-3 text-base outline-none" />
-              </div>
-              {/* CPF só é pedido depois, na hora do Kit Juizado (petição) — não antes do plano grátis */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <Shell title={casoSubStep === 1 ? "Seus dados" : casoSubStep === 2 ? "Seu voo" : casoSubStep === 3 ? "Sua bagagem" : "Valor do prejuízo (opcional)"}
+            subtitle="A Clara vai preparar tudo com base na ANAC 400/2016 e na Convenção de Montreal.">
+            {casoSubStep === 1 && (
+              <div className="space-y-5">
+                <div>
+                  <label className="block text-sm font-semibold text-slate-700 mb-2">Nome completo</label>
+                  <input type="text" value={nomeCompleto} onChange={(e) => setNomeCompleto(e.target.value)}
+                    placeholder="Como consta no documento de identidade"
+                    className="w-full rounded-[18px] border border-slate-300 bg-white px-4 py-3 text-base outline-none" />
+                </div>
+                {/* CPF só é pedido depois, na hora do Kit Juizado (petição) — não antes do plano grátis */}
                 <div>
                   <label className="block text-sm font-semibold text-slate-700 mb-2">Número do voo</label>
                   <input type="text" value={numVoo} onChange={(e) => setNumVoo(e.target.value.toUpperCase())}
                     placeholder="Ex: LA1234 ou G31234"
                     className="w-full rounded-[18px] border border-slate-300 bg-white px-4 py-3 text-base outline-none" />
                 </div>
+              </div>
+            )}
+            {casoSubStep === 2 && (
+              <div className="space-y-5">
                 <div>
                   <label className="block text-sm font-semibold text-slate-700 mb-2">Data do voo</label>
                   <input type="date" value={dataVoo} onChange={(e) => setDataVoo(e.target.value)}
                     className="w-full rounded-[18px] border border-slate-300 bg-white px-4 py-3 text-base outline-none" />
                 </div>
-              </div>
-              <div>
-                <label className="block text-sm font-semibold text-slate-700 mb-3">Companhia aérea</label>
-                <div className="grid grid-cols-2 gap-2">
-                  {CIAS_AEREAS.map((cia) => (
-                    <button key={cia.id} type="button" onClick={() => setCiaAerea(cia.id)}
-                      className={`rounded-[16px] border-2 p-3 text-left transition-all ${ciaAerea === cia.id ? "border-[#D4AF37] bg-amber-50" : "border-slate-200 bg-white hover:border-slate-300"}`}>
-                      <div className="text-sm font-semibold text-[#0e2b50]">{cia.nome}</div>
-                    </button>
-                  ))}
+                <div>
+                  <label className="block text-sm font-semibold text-slate-700 mb-3">Companhia aérea</label>
+                  <div className="grid grid-cols-2 gap-2">
+                    {CIAS_AEREAS.map((cia) => (
+                      <button key={cia.id} type="button" onClick={() => setCiaAerea(cia.id)}
+                        className={`rounded-[16px] border-2 p-3 text-left transition-all ${ciaAerea === cia.id ? "border-[#D4AF37] bg-amber-50" : "border-slate-200 bg-white hover:border-slate-300"}`}>
+                        <div className="text-sm font-semibold text-[#0e2b50]">{cia.nome}</div>
+                      </button>
+                    ))}
+                  </div>
                 </div>
               </div>
-
-              <div className="rounded-[14px] bg-slate-50 border border-slate-200 p-4 space-y-4">
-                <div className="text-xs font-bold text-slate-600 uppercase tracking-wider">Sobre sua bagagem</div>
-
+            )}
+            {casoSubStep === 3 && (
+              <div className="space-y-5">
                 <div>
                   <label className="block text-sm font-semibold text-slate-700 mb-2">O que aconteceu com sua bagagem?</label>
                   <div className="grid grid-cols-1 gap-2">
@@ -1356,7 +1659,6 @@ export default function Page() {
                     ))}
                   </div>
                 </div>
-
                 <div>
                   <label className="block text-sm font-semibold text-slate-700 mb-2">Você fez o registro na companhia (PIR)?</label>
                   <p className="text-xs text-slate-500 mb-2">PIR é o Property Irregularity Report — registro obrigatório no balcão da cia no aeroporto.</p>
@@ -1373,13 +1675,16 @@ export default function Page() {
                     ))}
                   </div>
                 </div>
-
+              </div>
+            )}
+            {casoSubStep === 4 && (
+              <div className="space-y-5">
                 <div>
                   <label className="block text-sm font-semibold text-slate-700 mb-2">Qual o valor estimado do prejuízo?</label>
-                  <p className="text-xs text-slate-500 mb-2">Some o valor dos itens perdidos, danificados ou furtados.</p>
+                  <p className="text-xs text-slate-500 mb-2">Some o valor dos itens perdidos, danificados ou furtados. Pode deixar em branco e preencher depois.</p>
                   <input type="text" inputMode="decimal" value={bagValor ? `R$ ${bagValor}` : ""} onChange={(e) => setBagValor(maskBRL(e.target.value))}
                     onBlur={() => trackEvent("enviar_valor_preenchido", { faixa: faixaSalarioMinimo(parseBRL(bagValor)) })}
-                    placeholder="R$ 0,00"
+                    placeholder="R$ 0,00 (opcional)"
                     className="w-full rounded-[18px] border border-slate-300 bg-white px-4 py-3 text-base outline-none" />
                   {avisoBagValor && (
                     <p className={`text-xs mt-1.5 font-semibold ${avisoBagValor.nivel === "acima_teto" ? "text-red-600" : "text-amber-700"}`}>
@@ -1388,16 +1693,17 @@ export default function Page() {
                   )}
                 </div>
               </div>
-            </div>
+            )}
             <Nav nextLabel="Continuar" onNext={next} onBack={back} />
           </Shell>
         )}
 
-        {/* CASO step 2 — COBRANÇA INDEVIDA / SERASA */}
+        {/* CASO step 2 — COBRANÇA INDEVIDA / SERASA, em 3 sub-telas curtas */}
         {modo === "caso" && step === 2 && tipoCaso === "cobranca_indevida" && (
-          <Shell title="Conta o que aconteceu" subtitle="A Clara vai preparar sua notificação com base nas suas respostas.">
-            <div className="space-y-5">
-              <div className="rounded-[14px] bg-slate-50 border border-slate-200 p-4 space-y-4">
+          <Shell title={casoSubStep === 1 ? "O que aconteceu" : casoSubStep === 2 ? "Valor e Serasa" : "Comprovante"}
+            subtitle="A Clara vai preparar sua notificação com base nas suas respostas.">
+            {casoSubStep === 1 && (
+              <div className="space-y-5">
                 <div>
                   <label className="block text-sm font-semibold text-slate-700 mb-2">O que a empresa fez com você?</label>
                   <div className="grid grid-cols-1 gap-2">
@@ -1414,7 +1720,6 @@ export default function Page() {
                     ))}
                   </div>
                 </div>
-
                 <div>
                   <label className="block text-sm font-semibold text-slate-700 mb-2">Qual empresa está te cobrando?</label>
                   <p className="text-xs text-slate-500 mb-2">Pode ser banco, financeira, operadora, loja — qualquer uma.</p>
@@ -1422,13 +1727,16 @@ export default function Page() {
                     placeholder="Ex: Banco X, Operadora Y, Loja Z"
                     className="w-full rounded-[18px] border border-slate-300 bg-white px-4 py-3 text-base outline-none" />
                 </div>
-
+              </div>
+            )}
+            {casoSubStep === 2 && (
+              <div className="space-y-5">
                 <div>
-                  <label className="block text-sm font-semibold text-slate-700 mb-2">Qual valor estão cobrando?</label>
-                  <p className="text-xs text-slate-500 mb-2">Mesmo que seja pequeno, a lei prevê devolução. Coloque o valor que estão cobrando.</p>
+                  <label className="block text-sm font-semibold text-slate-700 mb-2">Qual valor estão cobrando? <span className="text-slate-400 font-normal">(opcional)</span></label>
+                  <p className="text-xs text-slate-500 mb-2">Mesmo que seja pequeno, a lei prevê devolução. Pode deixar em branco e preencher depois.</p>
                   <input type="text" inputMode="decimal" value={cobrancaValor ? `R$ ${cobrancaValor}` : ""} onChange={(e) => setCobrancaValor(maskBRL(e.target.value))}
                     onBlur={() => trackEvent("enviar_valor_preenchido", { faixa: faixaSalarioMinimo(parseBRL(cobrancaValor)) })}
-                    placeholder="R$ 0,00"
+                    placeholder="R$ 0,00 (opcional)"
                     className="w-full rounded-[18px] border border-slate-300 bg-white px-4 py-3 text-base outline-none" />
                   {avisoCobrancaValor && (
                     <p className={`text-xs mt-1.5 font-semibold ${avisoCobrancaValor.nivel === "acima_teto" ? "text-red-600" : "text-amber-700"}`}>
@@ -1436,7 +1744,6 @@ export default function Page() {
                     </p>
                   )}
                 </div>
-
                 <div>
                   <label className="block text-sm font-semibold text-slate-700 mb-2">Seu nome foi para o Serasa ou SPC?</label>
                   <p className="text-xs text-slate-500 mb-2">Negativação indevida costuma gerar indenização por dano moral — mesmo sem prejuízo comprovado.</p>
@@ -1453,7 +1760,10 @@ export default function Page() {
                     ))}
                   </div>
                 </div>
-
+              </div>
+            )}
+            {casoSubStep === 3 && (
+              <div className="space-y-5">
                 <div>
                   <label className="block text-sm font-semibold text-slate-700 mb-2">Você tem algum comprovante?</label>
                   <p className="text-xs text-slate-500 mb-2">Pagamento, cancelamento, contrato — qualquer coisa que mostre que a cobrança está errada. Se não tiver, tudo bem — ainda tem como resolver.</p>
@@ -1470,16 +1780,17 @@ export default function Page() {
                   </div>
                 </div>
               </div>
-            </div>
+            )}
             <Nav nextLabel="Continuar" onNext={next} onBack={back} />
           </Shell>
         )}
 
-        {/* CASO step 2 — PRODUTO COM DEFEITO */}
+        {/* CASO step 2 — PRODUTO COM DEFEITO, em 3 sub-telas curtas (a) nome+problema (b) prazo+onde (c) empresa+valor(opcional) */}
         {modo === "caso" && step === 2 && tipoCaso === "produto_defeito" && (
-          <Shell title="Conta sobre o produto" subtitle="A Clara vai preparar sua notificação com base no CDC art. 18.">
-            <div className="space-y-5">
-              <div className="rounded-[14px] bg-slate-50 border border-slate-200 p-4 space-y-4">
+          <Shell title={casoSubStep === 1 ? "O que você comprou?" : casoSubStep === 2 ? "Quando e onde?" : "Empresa e valor"}
+            subtitle="A Clara vai preparar sua notificação com base no CDC art. 18.">
+            {casoSubStep === 1 && (
+              <div className="space-y-5">
                 <div>
                   <label className="block text-sm font-semibold text-slate-700 mb-2">O que você comprou?</label>
                   <p className="text-xs text-slate-500 mb-2">Ex: celular, geladeira, roupa, sapato…</p>
@@ -1487,7 +1798,6 @@ export default function Page() {
                     placeholder="Nome do produto"
                     className="w-full rounded-[18px] border border-slate-300 bg-white px-4 py-3 text-base outline-none" />
                 </div>
-
                 <div>
                   <label className="block text-sm font-semibold text-slate-700 mb-2">Qual o problema?</label>
                   <div className="grid grid-cols-1 gap-2">
@@ -1504,7 +1814,10 @@ export default function Page() {
                     ))}
                   </div>
                 </div>
-
+              </div>
+            )}
+            {casoSubStep === 2 && (
+              <div className="space-y-5">
                 <div>
                   <label className="block text-sm font-semibold text-slate-700 mb-2">Quando você comprou?</label>
                   <div className="grid grid-cols-1 gap-2">
@@ -1521,7 +1834,6 @@ export default function Page() {
                     ))}
                   </div>
                 </div>
-
                 <div>
                   <label className="block text-sm font-semibold text-slate-700 mb-2">Onde comprou?</label>
                   <div className="grid grid-cols-1 gap-2">
@@ -1537,38 +1849,41 @@ export default function Page() {
                     ))}
                   </div>
                 </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-sm font-semibold text-slate-700 mb-2">Qual empresa?</label>
-                    <input type="text" value={prodEmpresa} onChange={(e) => setProdEmpresa(e.target.value)}
-                      placeholder="Nome da loja/fabricante"
-                      className="w-full rounded-[18px] border border-slate-300 bg-white px-4 py-3 text-base outline-none" />
-                  </div>
-                  <div>
-                    <label className="block text-sm font-semibold text-slate-700 mb-2">Valor do produto</label>
-                    <input type="text" inputMode="decimal" value={prodValor ? `R$ ${prodValor}` : ""} onChange={(e) => setProdValor(maskBRL(e.target.value))}
-                      onBlur={() => trackEvent("enviar_valor_preenchido", { faixa: faixaSalarioMinimo(parseBRL(prodValor)) })}
-                      placeholder="R$ 0,00"
-                      className="w-full rounded-[18px] border border-slate-300 bg-white px-4 py-3 text-base outline-none" />
-                    {avisoProdValor && (
-                      <p className={`text-xs mt-1.5 font-semibold ${avisoProdValor.nivel === "acima_teto" ? "text-red-600" : "text-amber-700"}`}>
-                        ⚠ {avisoProdValor.mensagem}
-                      </p>
-                    )}
-                  </div>
+              </div>
+            )}
+            {casoSubStep === 3 && (
+              <div className="space-y-5">
+                <div>
+                  <label className="block text-sm font-semibold text-slate-700 mb-2">Qual empresa?</label>
+                  <input type="text" value={prodEmpresa} onChange={(e) => setProdEmpresa(e.target.value)}
+                    placeholder="Nome da loja/fabricante"
+                    className="w-full rounded-[18px] border border-slate-300 bg-white px-4 py-3 text-base outline-none" />
+                </div>
+                <div>
+                  <label className="block text-sm font-semibold text-slate-700 mb-2">Valor do produto <span className="text-slate-400 font-normal">(opcional)</span></label>
+                  <input type="text" inputMode="decimal" value={prodValor ? `R$ ${prodValor}` : ""} onChange={(e) => setProdValor(maskBRL(e.target.value))}
+                    onBlur={() => trackEvent("enviar_valor_preenchido", { faixa: faixaSalarioMinimo(parseBRL(prodValor)) })}
+                    placeholder="R$ 0,00 (opcional)"
+                    className="w-full rounded-[18px] border border-slate-300 bg-white px-4 py-3 text-base outline-none" />
+                  {avisoProdValor && (
+                    <p className={`text-xs mt-1.5 font-semibold ${avisoProdValor.nivel === "acima_teto" ? "text-red-600" : "text-amber-700"}`}>
+                      ⚠ {avisoProdValor.mensagem}
+                    </p>
+                  )}
+                  <p className="text-xs text-slate-400 mt-1.5">Pode deixar em branco e preencher depois.</p>
                 </div>
               </div>
-            </div>
+            )}
             <Nav nextLabel="Continuar" onNext={next} onBack={back} />
           </Shell>
         )}
 
-        {/* CASO step 2 — SERVIÇO NÃO ENTREGUE */}
+        {/* CASO step 2 — SERVIÇO NÃO ENTREGUE, em 3 sub-telas curtas */}
         {modo === "caso" && step === 2 && tipoCaso === "servico_nao_entregue" && (
-          <Shell title="Conta sobre o serviço" subtitle="A Clara vai preparar sua notificação com base no CDC art. 35.">
-            <div className="space-y-5">
-              <div className="rounded-[14px] bg-slate-50 border border-slate-200 p-4 space-y-4">
+          <Shell title={casoSubStep === 1 ? "O serviço" : casoSubStep === 2 ? "Valor e prazo" : "Comprovante e resposta"}
+            subtitle="A Clara vai preparar sua notificação com base no CDC art. 35.">
+            {casoSubStep === 1 && (
+              <div className="space-y-5">
                 <div>
                   <label className="block text-sm font-semibold text-slate-700 mb-2">Qual serviço você contratou?</label>
                   <p className="text-xs text-slate-500 mb-2">Ex: academia, curso online, reforma, delivery, assinatura…</p>
@@ -1576,27 +1891,29 @@ export default function Page() {
                     placeholder="Nome ou tipo do serviço"
                     className="w-full rounded-[18px] border border-slate-300 bg-white px-4 py-3 text-base outline-none" />
                 </div>
-
                 <div>
                   <label className="block text-sm font-semibold text-slate-700 mb-2">Qual empresa?</label>
                   <input type="text" value={servEmpresa} onChange={(e) => setServEmpresa(e.target.value)}
                     placeholder="Nome da empresa"
                     className="w-full rounded-[18px] border border-slate-300 bg-white px-4 py-3 text-base outline-none" />
                 </div>
-
+              </div>
+            )}
+            {casoSubStep === 2 && (
+              <div className="space-y-5">
                 <div>
-                  <label className="block text-sm font-semibold text-slate-700 mb-2">Qual o valor pago?</label>
+                  <label className="block text-sm font-semibold text-slate-700 mb-2">Qual o valor pago? <span className="text-slate-400 font-normal">(opcional)</span></label>
                   <input type="text" inputMode="decimal" value={servValor ? `R$ ${servValor}` : ""} onChange={(e) => setServValor(maskBRL(e.target.value))}
                     onBlur={() => trackEvent("enviar_valor_preenchido", { faixa: faixaSalarioMinimo(parseBRL(servValor)) })}
-                    placeholder="R$ 0,00"
+                    placeholder="R$ 0,00 (opcional)"
                     className="w-full rounded-[18px] border border-slate-300 bg-white px-4 py-3 text-base outline-none" />
                   {avisoServValor && (
                     <p className={`text-xs mt-1.5 font-semibold ${avisoServValor.nivel === "acima_teto" ? "text-red-600" : "text-amber-700"}`}>
                       ⚠ {avisoServValor.mensagem}
                     </p>
                   )}
+                  <p className="text-xs text-slate-400 mt-1.5">Pode deixar em branco e preencher depois.</p>
                 </div>
-
                 <div>
                   <label className="block text-sm font-semibold text-slate-700 mb-2">Quando foi contratado?</label>
                   <div className="grid grid-cols-1 gap-2">
@@ -1613,7 +1930,10 @@ export default function Page() {
                     ))}
                   </div>
                 </div>
-
+              </div>
+            )}
+            {casoSubStep === 3 && (
+              <div className="space-y-5">
                 <div>
                   <label className="block text-sm font-semibold text-slate-700 mb-2">Tem comprovante de pagamento?</label>
                   <div className="grid grid-cols-2 gap-2">
@@ -1628,7 +1948,6 @@ export default function Page() {
                     ))}
                   </div>
                 </div>
-
                 <div>
                   <label className="block text-sm font-semibold text-slate-700 mb-2">A empresa respondeu alguma vez?</label>
                   <div className="grid grid-cols-1 gap-2">
@@ -1645,7 +1964,7 @@ export default function Page() {
                   </div>
                 </div>
               </div>
-            </div>
+            )}
             <Nav nextLabel="Continuar" onNext={next} onBack={back} />
           </Shell>
         )}
@@ -1676,11 +1995,20 @@ export default function Page() {
             <input type="email" required value={emailUsuario} onChange={(e) => setEmailUsuario(e.target.value)}
               placeholder="voce@email.com"
               className="w-full rounded-[18px] border border-slate-300 bg-white px-4 py-4 text-lg outline-none" />
+            {emailUsuario.trim().length > 0 && !emailValido(emailUsuario) ? (
+              <p className="mt-1.5 text-xs font-semibold text-red-600">⚠ Esse e-mail não parece completo — confira se está certo.</p>
+            ) : (
+              <p className="mt-1.5 text-xs text-slate-500">Confira se está certo: é pra esse e-mail que vamos mandar seu plano e sua notificação.</p>
+            )}
             <label className="mt-4 flex items-start gap-2.5 text-sm text-slate-600 leading-relaxed cursor-pointer">
               <input type="checkbox" checked={querLembrete} onChange={(e) => setQuerLembrete(e.target.checked)}
                 className="mt-0.5 h-4 w-4 rounded border-slate-300" />
-              Quero receber um lembrete em 10 dias, caso a empresa não responda
+              Quero receber lembretes nos dias 3 e 10, caso a empresa não responda
             </label>
+            <p className="mt-3 text-xs text-slate-400 leading-relaxed">
+              Ao continuar, você concorda com o uso do seu e-mail conforme nossa{" "}
+              <a href="/privacidade" target="_blank" rel="noopener noreferrer" className="underline text-slate-500 hover:text-slate-700">política de privacidade</a>.
+            </p>
             <div className="mt-8 flex items-center justify-between mobile-action-row">
               <button type="button" onClick={back} className="rounded-full border border-slate-200 px-5 py-3 text-sm font-semibold text-slate-700">Voltar</button>
               <button type="button" onClick={analisarCaso} disabled={loading} className="rounded-full bg-[#0e2b50] px-6 py-3 text-sm font-semibold text-white disabled:opacity-50">
@@ -1698,7 +2026,9 @@ export default function Page() {
                 <span className="text-3xl">{SITUACOES_CASO.find(s => s.id === tipoCaso)?.icon || "⚡"}</span>
                 <div>
                   <div className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Seu caso</div>
-                  <div className="text-xl font-bold text-[#0e2b50]">{SITUACOES_CASO.find(s => s.id === tipoCaso)?.titulo}</div>
+                  <div className="text-xl font-bold text-[#0e2b50]">
+                    {tipoCaso === "produto_defeito" && prodProblema === "nao_entregue" ? "Produto não foi entregue" : SITUACOES_CASO.find(s => s.id === tipoCaso)?.titulo}
+                  </div>
                 </div>
               </div>
               {resultado.plano_acao?.resumo_direitos && (
@@ -1719,6 +2049,34 @@ export default function Page() {
                   </ul>
                   <div className="text-xs text-green-600 mt-2">Orientativo · depende do caso</div>
                 </div>
+              )}
+            </div>
+
+            {/* Kit Juizado como plano B — aparece aqui, logo no topo do resultado,
+                antes até do Passo 1 (e-mail pra empresa). O card completo (preço,
+                cartão/Pix, CTA de verdade) continua mais abaixo, igual antes —
+                este é só um aviso rápido de que existe um próximo passo caso o
+                e-mail não resolva. */}
+            <div className="rounded-[18px] border border-[#D4AF37]/40 bg-amber-50/60 p-5">
+              <p className="text-sm text-[#854F0B] leading-relaxed">
+                {KIT_ENABLED ? (
+                  prodEhVicio ? (
+                    <><strong>Se a loja não resolver o problema no prazo de reparo de 30 dias</strong>, o Kit Juizado (R$49,90) tem o modelo de petição pra você revisar antes de protocolar, e o passo a passo do JEC.</>
+                  ) : (
+                    <><strong>Se a loja não responder em 10 dias</strong>, o Kit Juizado (R$49,90) tem o modelo de petição pra você revisar antes de protocolar, e o passo a passo do JEC.</>
+                  )
+                ) : (
+                  <><strong>Se a loja não resolver</strong>, os próximos passos abaixo são grátis: registrar no Consumidor.gov.br e, se precisar, no Procon ou Reclame Aqui.</>
+                )}
+              </p>
+              {KIT_ENABLED && (
+                <button
+                  type="button"
+                  onClick={() => { setMostrarContrato(true); trackEvent("kit_cta_clicado", { produto: "pacote", metodo: metodoPagamento, posicao: "topo" }); }}
+                  className="mt-3 rounded-full border border-[#D4AF37] text-[#854F0B] bg-white text-sm font-semibold px-4 py-2"
+                >
+                  Ver o Kit Juizado →
+                </button>
               )}
             </div>
 
@@ -1839,10 +2197,13 @@ export default function Page() {
               })()}
             </div>
 
-            {/* Passo 2 */}
+            {/* Passo 2 — Consumidor.gov.br guiado (escada de resolução) */}
+            <ConsumidorGovBlock tipoCaso={tipoCaso!} descricaoCaso={descricaoCasoFinal} />
+
+            {/* Passo 3 */}
             <div className="rounded-[24px] border border-amber-200 bg-white p-6">
               <div className="flex items-center gap-3 mb-4">
-                <div className="w-8 h-8 rounded-full bg-amber-100 flex items-center justify-center text-amber-700 font-bold text-sm flex-shrink-0">2</div>
+                <div className="w-8 h-8 rounded-full bg-amber-100 flex items-center justify-center text-amber-700 font-bold text-sm flex-shrink-0">3</div>
                 <div>
                   <div className="text-xs font-semibold text-amber-600 uppercase tracking-wider">Se a empresa não responder em 10 dias</div>
                   <div className="text-lg font-bold text-[#0e2b50]">
@@ -1879,10 +2240,10 @@ export default function Page() {
               <OrientacaoOrgaos tipoCaso={tipoCaso as "voo_atrasado" | "voo_cancelado" | "bagagem" | "produto_defeito" | "servico_nao_entregue" | "cobranca_indevida"} numVoo={numVoo} />
             </div>
 
-            {/* Passo 3 */}
+            {/* Passo 4 */}
             <div className="rounded-[24px] border-2 border-[#D4AF37] bg-white p-6">
               <div className="flex items-center gap-3 mb-4">
-                <div className="w-8 h-8 rounded-full bg-amber-50 border border-[#D4AF37] flex items-center justify-center text-[#D4AF37] font-bold text-sm flex-shrink-0">3</div>
+                <div className="w-8 h-8 rounded-full bg-amber-50 border border-[#D4AF37] flex items-center justify-center text-[#D4AF37] font-bold text-sm flex-shrink-0">4</div>
                 <div>
                   <div className="text-xs font-semibold text-[#854F0B] uppercase tracking-wider">
                     {avisoValorAtivo?.nivel === "acima_teto" ? "Esse valor passa do teto do Juizado"
@@ -1894,11 +2255,19 @@ export default function Page() {
               </div>
               <p className="text-sm text-slate-600 mb-4 leading-relaxed">
                 {avisoValorAtivo?.nivel === "acima_teto" ? (
-                  <>Esse valor passa do teto do Juizado Especial (40 salários mínimos — art. 3º, I, da Lei 9.099/95). O Kit Juizado pode não ser o caminho certo aqui — considere reduzir o pedido até o teto ou buscar a Justiça Comum.</>
+                  <>Esse valor passa do teto do Juizado Especial (40 salários mínimos — art. 3º, I, da Lei 9.099/95). Considere reduzir o pedido até o teto ou buscar a Justiça Comum.</>
                 ) : avisoValorAtivo?.nivel === "advogado_obrigatorio" ? (
-                  <>Se a empresa não responder em até 10 dias, o próximo passo é o Juizado Especial. Acima de 20 salários mínimos, a lei exige advogado (art. 9º, Lei 9.099/95) — o Kit prepara a petição e mostra o fórum certo, mas considere também buscar um advogado. <strong>R$49,90 · pagamento único.</strong></>
+                  prodEhVicio ? (
+                    <>Se a loja não resolver o problema no prazo de reparo de 30 dias, o próximo passo é o Juizado Especial. Acima de 20 salários mínimos, a lei exige advogado (art. 9º, Lei 9.099/95).{KIT_ENABLED ? <> O Kit tem o modelo de petição pra você revisar e mostra o fórum certo, mas considere também buscar um advogado. <strong>R$49,90 · pagamento único.</strong></> : null}</>
+                  ) : (
+                    <>Se a empresa não responder em até 10 dias, o próximo passo é o Juizado Especial. Acima de 20 salários mínimos, a lei exige advogado (art. 9º, Lei 9.099/95).{KIT_ENABLED ? <> O Kit tem o modelo de petição pra você revisar e mostra o fórum certo, mas considere também buscar um advogado. <strong>R$49,90 · pagamento único.</strong></> : null}</>
+                  )
                 ) : (
-                  <>Se a empresa não responder em até 10 dias, o próximo passo é o Juizado Especial — gratuito e sem advogado. O Kit Juizado prepara a petição e mostra o fórum certo. <strong>R$49,90 · pagamento único.</strong></>
+                  prodEhVicio ? (
+                    <>Se a loja não resolver o problema no prazo de reparo de 30 dias, o próximo passo é o Juizado Especial — gratuito e sem advogado.{KIT_ENABLED ? <> O Kit Juizado tem o modelo de petição pra você revisar e mostra o fórum certo. <strong>R$49,90 · pagamento único.</strong></> : <> O próprio cartório do JEC ajuda a formalizar a reclamação no balcão.</>}</>
+                  ) : (
+                    <>Se a empresa não responder em até 10 dias, o próximo passo é o Juizado Especial — gratuito e sem advogado.{KIT_ENABLED ? <> O Kit Juizado tem o modelo de petição pra você revisar e mostra o fórum certo. <strong>R$49,90 · pagamento único.</strong></> : <> O próprio cartório do JEC ajuda a formalizar a reclamação no balcão.</>}</>
+                  )
                 )}
               </p>
 
@@ -1914,7 +2283,7 @@ export default function Page() {
                         tipoCaso === "cobranca_indevida" ? "Protocolo do Procon ou Banco Central" :
                         tipoCaso === "produto_defeito" ? "Protocolo do Procon ou Reclame Aqui" :
                         "Protocolo do Procon ou consumidor.gov.br",
-                      desc: "da Etapa 2",
+                      desc: "da Etapa 3",
                       req: true,
                     },
                     { doc: "Assinatura digital ou presença no fórum", req: true },
@@ -1950,59 +2319,63 @@ export default function Page() {
                   </div>
                 ))}
               </div>
-              {/* Tabs Cartão / Pix */}
-              <div className="flex gap-2 mb-3" role="tablist">
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={metodoPagamento === "cartao"}
-                  onClick={() => setMetodoPagamento("cartao")}
-                  className={`flex-1 rounded-full py-2 text-sm font-semibold transition-all ${
-                    metodoPagamento === "cartao"
-                      ? "bg-[#0e2b50]/10 text-[#0e2b50] border border-[#0e2b50]/40"
-                      : "bg-transparent text-slate-500 border border-slate-200 hover:border-slate-300"
-                  }`}
-                >
-                  💳 Cartão
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={metodoPagamento === "pix"}
-                  onClick={() => setMetodoPagamento("pix")}
-                  className={`flex-1 rounded-full py-2 text-sm font-semibold transition-all ${
-                    metodoPagamento === "pix"
-                      ? "bg-[#0e2b50]/10 text-[#0e2b50] border border-[#0e2b50]/40"
-                      : "bg-transparent text-slate-500 border border-slate-200 hover:border-slate-300"
-                  }`}
-                >
-                  ⚡ Pix
-                </button>
-              </div>
-
-              {PIX_TEMPORARIAMENTE_INDISPONIVEL && metodoPagamento === "pix" ? (
+              {KIT_ENABLED && (
                 <>
-                  <div className="rounded-[14px] bg-[#FFF9ED] border border-[#fcd34d] p-4 text-center">
-                    <div className="text-sm font-bold text-[#92400e] mb-1">⚠ Pix temporariamente indisponível</div>
-                    <div className="text-xs text-[#92400e] leading-relaxed">
-                      Estamos ajustando com o provedor. Enquanto isso, use <strong>Cartão de crédito</strong> na aba ao lado — funcionando normalmente.
-                    </div>
+                  {/* Tabs Cartão / Pix */}
+                  <div className="flex gap-2 mb-3" role="tablist">
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={metodoPagamento === "cartao"}
+                      onClick={() => setMetodoPagamento("cartao")}
+                      className={`flex-1 rounded-full py-2 text-sm font-semibold transition-all ${
+                        metodoPagamento === "cartao"
+                          ? "bg-[#0e2b50]/10 text-[#0e2b50] border border-[#0e2b50]/40"
+                          : "bg-transparent text-slate-500 border border-slate-200 hover:border-slate-300"
+                      }`}
+                    >
+                      💳 Cartão
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={metodoPagamento === "pix"}
+                      onClick={() => setMetodoPagamento("pix")}
+                      className={`flex-1 rounded-full py-2 text-sm font-semibold transition-all ${
+                        metodoPagamento === "pix"
+                          ? "bg-[#0e2b50]/10 text-[#0e2b50] border border-[#0e2b50]/40"
+                          : "bg-transparent text-slate-500 border border-slate-200 hover:border-slate-300"
+                      }`}
+                    >
+                      ⚡ Pix
+                    </button>
                   </div>
-                  <p className="text-xs text-slate-400 mt-2 text-center">R$49,90 · pagamento único</p>
-                </>
-              ) : (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => { setMostrarContrato(true); trackEvent("kit_cta_clicado", { produto: "pacote", metodo: metodoPagamento }); }}
-                    className="w-full rounded-full bg-[#D4AF37] text-[#0e2b50] font-black text-base py-4">
-                    Quero meu Kit Juizado — R$49,90 →
-                  </button>
-                  <p className="text-xs text-slate-400 mt-2 text-center">
-                    R$49,90 · pagamento único
-                    {metodoPagamento === "pix" && <span> · confirmação em segundos</span>}
-                  </p>
-                  <DisclaimerBox variant="compra" style={{ marginTop: 10 }} />
+
+                  {PIX_TEMPORARIAMENTE_INDISPONIVEL && metodoPagamento === "pix" ? (
+                    <>
+                      <div className="rounded-[14px] bg-[#FFF9ED] border border-[#fcd34d] p-4 text-center">
+                        <div className="text-sm font-bold text-[#92400e] mb-1">⚠ Pix temporariamente indisponível</div>
+                        <div className="text-xs text-[#92400e] leading-relaxed">
+                          Estamos ajustando com o provedor. Enquanto isso, use <strong>Cartão de crédito</strong> na aba ao lado — funcionando normalmente.
+                        </div>
+                      </div>
+                      <p className="text-xs text-slate-400 mt-2 text-center">R$49,90 · pagamento único</p>
+                    </>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => { setMostrarContrato(true); trackEvent("kit_cta_clicado", { produto: "pacote", metodo: metodoPagamento, posicao: "rodape" }); }}
+                        className="w-full rounded-full bg-[#D4AF37] text-[#0e2b50] font-black text-base py-4">
+                        Quero meu Kit Juizado — R$49,90 →
+                      </button>
+                      <p className="text-xs text-slate-400 mt-2 text-center">
+                        R$49,90 · pagamento único
+                        {metodoPagamento === "pix" && <span> · confirmação em segundos</span>}
+                      </p>
+                      <DisclaimerBox variant="compra" style={{ marginTop: 10 }} />
+                    </>
+                  )}
                 </>
               )}
             </div>
@@ -2567,7 +2940,7 @@ function ResultadoContrato({
 
 // ─── FUNÇÕES AUXILIARES ────────────────────────────────────────────────────────
 
-function gerarResumoDireitos(tipo: TipoCaso, cia: typeof CIAS_AEREAS[0] | undefined): string {
+function gerarResumoDireitos(tipo: TipoCaso, cia: typeof CIAS_AEREAS[0] | undefined, prodProblema?: string, prodOnde?: string, prodPrazo?: string): string {
   const ciaNome = cia?.nome || "a companhia aérea";
   switch (tipo) {
     case "voo_atrasado":
@@ -2576,8 +2949,21 @@ function gerarResumoDireitos(tipo: TipoCaso, cia: typeof CIAS_AEREAS[0] | undefi
       return `Pela Resolução ANAC 400/2016 (art. 21 e 25), ${ciaNome} deve oferecer reacomodação, reembolso integral ou viagem em data futura — à escolha do passageiro — além de assistência material completa. Cancelamento sem aviso prévio costuma ensejar reparação por dano moral. Orientativo · depende do caso e do juiz.`;
     case "bagagem":
       return `A Resolução ANAC 400/2016 fixa prazo de 7 dias (doméstico) ou 21 dias (internacional) para localização de bagagem extraviada. Casos assim costumam resultar em indenização pelo valor dos itens perdidos ou danificados e, em muitos casos, dano moral. Orientativo · depende do caso e do juiz.`;
-    case "produto_defeito":
-      return `O CDC (art. 18) prevê que, em caso de vício ou defeito de produto, a loja/fabricante deve reparar em até 30 dias. Não sanado o vício no prazo, casos assim costumam resultar em substituição, devolução ou abatimento do preço, à escolha do consumidor. Compras online têm ainda direito de arrependimento em 7 dias (art. 49). Orientativo · depende do caso e do juiz.`;
+    case "produto_defeito": {
+      // Mesma distinção de lib/gerar-email-empresa.ts: nao_entregue/
+      // diferente_anunciado são descumprimento de oferta (arts. 30/35), não
+      // vício a ser reparado em 30 dias (art. 18) — citar o fundamento certo.
+      if (prodProblema === "nao_entregue") {
+        return `O CDC (art. 35) prevê que, se o produto não foi entregue conforme a oferta, você pode exigir o cumprimento forçado (entrega do produto), aceitar produto equivalente, ou cancelar com devolução integral do valor pago. Orientativo · depende do caso e do juiz.`;
+      }
+      if (prodProblema === "diferente_anunciado") {
+        return `O CDC (arts. 30 e 35) prevê que a oferta/publicidade vincula o fornecedor: se o produto chegou diferente do anunciado, você pode exigir o cumprimento da oferta, aceitar produto equivalente, ou cancelar com devolução integral ou abatimento proporcional do preço. Orientativo · depende do caso e do juiz.`;
+      }
+      const arrependimento = prodOnde !== "loja_fisica" && prodPrazo === "ate_30d"
+        ? " Se a compra foi feita há até 7 dias, você tem ainda direito de arrependimento (art. 49)."
+        : "";
+      return `O CDC (art. 18) prevê que, em caso de vício ou defeito de produto, a loja/fabricante tem até 30 dias para reparar, a partir da sua reclamação. Não sanado o vício nesse prazo, você pode escolher entre substituição, devolução do valor ou abatimento do preço.${arrependimento} Orientativo · depende do caso e do juiz.`;
+    }
     case "cobranca_indevida":
       return `Cobrança de valor que o consumidor não deve vai contra o CDC (art. 42). Casos assim costumam resultar em devolução em dobro do valor cobrado. Se houve negativação indevida no Serasa/SPC, a Súmula 385 do STJ e a jurisprudência dominante costumam reconhecer reparação por dano moral. Orientativo · depende do caso e do juiz.`;
     case "servico_nao_entregue":
@@ -2587,7 +2973,7 @@ function gerarResumoDireitos(tipo: TipoCaso, cia: typeof CIAS_AEREAS[0] | undefi
   }
 }
 
-function pedidosCabiveis(tipo: TipoCaso): string[] {
+function pedidosCabiveis(tipo: TipoCaso, prodProblema?: string): string[] {
   switch (tipo) {
     case "voo_atrasado":
       return [
@@ -2612,6 +2998,16 @@ function pedidosCabiveis(tipo: TipoCaso): string[] {
         "Eventual dano moral, especialmente em caso de negativação indevida",
       ];
     case "produto_defeito":
+      // "nao_entregue" é descumprimento de oferta (art. 35) — abatimento
+      // proporcional não cabe aqui (não houve entrega parcial a abater).
+      if (prodProblema === "nao_entregue") {
+        return [
+          "Entrega do produto, nos termos da oferta",
+          "Produto equivalente, em substituição",
+          "Cancelamento da compra com devolução integral do valor pago",
+          "Eventual dano moral, dependendo do caso",
+        ];
+      }
       return [
         "Substituição do produto",
         "Devolução do valor pago",

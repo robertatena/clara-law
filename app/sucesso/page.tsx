@@ -404,7 +404,7 @@ export default function SucessoPage() {
             </Link>
           </div>
           <p style={{ fontSize: 12, color: "#9ca3af", marginTop: 8 }}>
-            Dúvidas? <a href="mailto:contato@claralaw.com.br" style={{ color: "#185FA5", textDecoration: "none" }}>contato@claralaw.com.br</a>
+            Dúvidas? <a href="mailto:claralaw.aviso@gmail.com" style={{ color: "#185FA5", textDecoration: "none" }}>claralaw.aviso@gmail.com</a>
           </p>
         </div>
       </section>

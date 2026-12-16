@@ -257,10 +257,10 @@ export default function MinhaContaPage() {
                 Você recebe todos os documentos e orientações por e-mail logo após a compra — não precisa de login pra isso. Alguma dúvida? Fale com a gente.
               </p>
               <a
-                href="mailto:contato@claralaw.com.br"
+                href="mailto:claralaw.aviso@gmail.com"
                 style={{ display: "inline-block", background: "#1a2340", color: "#fff", fontSize: 15, fontWeight: 700, padding: "14px 28px", borderRadius: 40, textDecoration: "none" }}
               >
-                contato@claralaw.com.br
+                claralaw.aviso@gmail.com
               </a>
             </div>
           )}
@@ -540,8 +540,8 @@ export default function MinhaContaPage() {
                 </p>
                 <p style={{ fontSize: 12, color: "#6b7280", textAlign: "center", marginTop: 6, lineHeight: 1.6 }}>
                   Para dúvidas mais específicas sobre seu caso:{" "}
-                  <a href="mailto:contato@claralaw.com.br" style={{ color: "#185FA5", textDecoration: "none", fontWeight: 500 }}>
-                    contato@claralaw.com.br
+                  <a href="mailto:claralaw.aviso@gmail.com" style={{ color: "#185FA5", textDecoration: "none", fontWeight: 500 }}>
+                    claralaw.aviso@gmail.com
                   </a>
                 </p>
               </div>

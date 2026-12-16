@@ -4,8 +4,15 @@ import Link from "next/link";
 import { useEffect } from "react";
 import { ForumBuscador } from "@/components/ForumBuscador";
 import { DisclaimerBox } from "@/app/components/DisclaimerBox";
-import { AREA_LOGADA_ATIVA } from "@/lib/feature-flags";
+import { AREA_LOGADA_ATIVA, KIT_ENABLED } from "@/lib/feature-flags";
 import { trackEvent } from "@/lib/analytics/track";
+
+// Enquanto o Kit Juizado estiver fora do ar (ver lib/feature-flags.ts),
+// nenhuma peça de marketing pode citar preço/venda dele — mostra o próximo
+// passo grátis da escada no lugar.
+const TAGLINE = KIT_ENABLED
+  ? "E-mail de notificação grátis · Kit Juizado R$49,90 só se precisar"
+  : "E-mail de notificação grátis · Consumidor.gov.br e Procon, se precisar";
 
 const ClaraIcon = ({ size = 36 }: { size?: number }) => (
   <svg width={size} height={size} viewBox="0 0 40 40" fill="none">
@@ -92,7 +99,7 @@ export default function Home() {
             </a>
           </div>
 
-          <p style={{ fontSize: 12, color: "#bbb" }}>E-mail de notificação grátis · Kit Juizado R$49,90 só se precisar</p>
+          <p style={{ fontSize: 12, color: "#bbb" }}>{TAGLINE}</p>
 
           <DisclaimerBox variant="curto" style={{ marginTop: 14 }} />
 
@@ -147,14 +154,14 @@ export default function Home() {
             <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 20 }}>
               <div style={{ background: "rgba(212,175,55,0.15)", border: "1px solid rgba(212,175,55,0.4)", borderRadius: 20, padding: "4px 14px", fontSize: 12, fontWeight: 600, color: "#92700a" }}>Clara orienta</div>
               <div style={{ height: 1, flex: 1, background: "#E0DDD6" }} />
-              <div style={{ fontSize: 12, color: "#9ca3af" }}>E-mail de notificação grátis · Kit Juizado R$49,90 só se precisar</div>
+              <div style={{ fontSize: 12, color: "#9ca3af" }}>{TAGLINE}</div>
             </div>
             <div style={{ display: "grid", gap: 2, background: "#E0DDD6", borderRadius: 18, overflow: "hidden" }} className="grid-steps">
               {[
                 { n: "1", t: "Conta o que aconteceu", d: "Voo atrasado, produto com defeito, cobrança indevida — escolha a situação e responda algumas perguntas." },
                 { n: "2", t: "Clara ajuda a preparar", d: "Aponta a lei aplicável e monta um modelo de notificação formal pra você revisar." },
                 { n: "3", t: "Seu modelo de notificação, pronto para revisar e enviar", d: "Clara gera o e-mail com a lei certa. Você envia do seu próprio e-mail — no seu nome, com sua força." },
-                { n: "4", t: "Se precisar ir ao fórum, Clara te orienta", d: "Sem resposta? Clara monta sua petição com o fórum certo já indicado (pelo CEP que você escolher) e explica o passo a passo do Juizado Especial." },
+                { n: "4", t: "Se precisar ir ao fórum, Clara te orienta", d: KIT_ENABLED ? "Sem resposta? Clara monta sua petição com o fórum certo já indicado (pelo CEP que você escolher) e explica o passo a passo do Juizado Especial." : "Sem resposta? Clara mostra o fórum certo (pelo CEP que você escolher) e explica o passo a passo gratuito: Consumidor.gov.br, Procon ou Reclame Aqui, e como protocolar no Juizado Especial sozinho." },
               ].map((s, i) => (
                 <div key={i} style={{ background: "#1a2340", padding: "32px 26px" }}>
                   <div style={{ width: 36, height: 36, borderRadius: "50%", border: "1.5px solid #D4AF37", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 13, fontWeight: 700, color: "#D4AF37", marginBottom: 18 }}>{s.n}</div>
@@ -415,7 +422,9 @@ export default function Home() {
               </div>
               <div style={{ display: "flex", gap: 8, marginBottom: 24, flexWrap: "wrap" }}>
                 <div style={{ display: "inline-block", background: "rgba(110,231,183,0.15)", border: "1px solid rgba(110,231,183,0.4)", borderRadius: 20, padding: "4px 14px", fontSize: 12, fontWeight: 600, color: "#6EE7B7" }}>E-mail de notificação grátis</div>
-                <div style={{ display: "inline-block", background: "rgba(212,175,55,0.15)", border: "1px solid rgba(212,175,55,0.4)", borderRadius: 20, padding: "4px 14px", fontSize: 12, fontWeight: 600, color: "#D4AF37" }}>Kit Juizado R$49,90 só se precisar</div>
+                <div style={{ display: "inline-block", background: "rgba(212,175,55,0.15)", border: "1px solid rgba(212,175,55,0.4)", borderRadius: 20, padding: "4px 14px", fontSize: 12, fontWeight: 600, color: "#D4AF37" }}>
+                  {KIT_ENABLED ? "Kit Juizado R$49,90 só se precisar" : "Consumidor.gov.br e Procon, se precisar"}
+                </div>
               </div>
               <div style={{ borderTop: "1px solid rgba(255,255,255,0.08)", paddingTop: 24, display: "flex", flexDirection: "column", gap: 14, marginBottom: 14 }}>
                 {[
@@ -430,7 +439,7 @@ export default function Home() {
               <div style={{ borderTop: "1px solid rgba(255,255,255,0.08)", paddingTop: 14, display: "flex", flexDirection: "column", gap: 14, marginBottom: 32 }}>
                 {[
                   "Se não resolver: orientação para registro nos órgãos competentes",
-                  "Modelo de petição para o Juizado Especial para revisar",
+                  KIT_ENABLED ? "Modelo de petição para o Juizado Especial para revisar" : "Checklist de documentos para o Juizado Especial, se precisar ir sozinho",
                 ].map((item) => (
                   <div key={item} style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 14, color: "#fff" }}>
                     <span style={{ width: 20, height: 20, borderRadius: "50%", background: "rgba(212,175,55,0.2)", border: "1px solid rgba(212,175,55,0.5)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 11, color: "#D4AF37", flexShrink: 0 }}>✓</span>
@@ -439,7 +448,7 @@ export default function Home() {
                 ))}
               </div>
               <Link href="/enviar" style={{ display: "block", textAlign: "center", background: "#D4AF37", color: "#1a2340", fontSize: 14, fontWeight: 800, padding: "15px 24px", borderRadius: 40, textDecoration: "none" }}>
-                Quero meu Kit Juizado →
+                {KIT_ENABLED ? "Quero meu Kit Juizado →" : "Começar gratuitamente →"}
               </Link>
             </div>
           </div>
@@ -461,7 +470,7 @@ export default function Home() {
           <Link href="/enviar" style={{ background: "#D4AF37", color: "#1a2340", fontSize: 17, fontWeight: 800, padding: "20px 48px", borderRadius: 40, textDecoration: "none", display: "inline-block" }}>
             Começar gratuitamente
           </Link>
-          <p style={{ fontSize: 12, color: "rgba(168,216,240,0.55)", marginTop: 16 }}>E-mail de notificação grátis · Kit Juizado R$49,90 só se precisar</p>
+          <p style={{ fontSize: 12, color: "rgba(168,216,240,0.55)", marginTop: 16 }}>{TAGLINE}</p>
         </div>
       </section>
 
